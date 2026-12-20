@@ -99,11 +99,11 @@ export async function claims(from, to) {
 // ---------- clinical activity ----------
 
 export async function admissions(from, to) {
-  const [admitted] = await query(`SELECT COUNT(*) AS n FROM admissions WHERE admitted_at >= ? AND admitted_at < ${dayEnd}`, [from, to]);
-  const [discharged] = await query(`SELECT COUNT(*) AS n, AVG(TIMESTAMPDIFF(HOUR, admitted_at, discharged_at)) / 24 AS days FROM admissions WHERE discharged_at >= ? AND discharged_at < ${dayEnd}`, [from, to]);
+  const [admitted] = await query("SELECT COUNT(*) AS n FROM admissions WHERE admitted_on BETWEEN ? AND ?", [from, to]);
+  const [discharged] = await query("SELECT COUNT(*) AS n, AVG(DATEDIFF(discharged_on, admitted_on)) AS days FROM admissions WHERE discharged_on BETWEEN ? AND ?", [from, to]);
   const [now] = await query("SELECT COUNT(*) AS n FROM admissions WHERE status = 'Admitted'");
-  const byWard = await query(`SELECT COALESCE(ward, 'Unassigned') AS ward, COUNT(*) AS n FROM admissions WHERE admitted_at >= ? AND admitted_at < ${dayEnd} GROUP BY ward ORDER BY ward`, [from, to]);
-  const outcomes = await query(`SELECT COALESCE(outcome, 'Not recorded') AS outcome, COUNT(*) AS n FROM admissions WHERE discharged_at >= ? AND discharged_at < ${dayEnd} GROUP BY outcome ORDER BY n DESC`, [from, to]);
+  const byWard = await query("SELECT COALESCE(ward, 'Unassigned') AS ward, COUNT(*) AS n FROM admissions WHERE admitted_on BETWEEN ? AND ? GROUP BY ward ORDER BY ward", [from, to]);
+  const outcomes = await query("SELECT COALESCE(outcome, 'Not recorded') AS outcome, COUNT(*) AS n FROM admissions WHERE discharged_on BETWEEN ? AND ? GROUP BY outcome ORDER BY n DESC", [from, to]);
   return {
     from,
     to,
