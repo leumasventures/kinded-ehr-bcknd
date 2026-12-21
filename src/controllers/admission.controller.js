@@ -40,7 +40,7 @@ export const move = wrap(async (req, res) => {
 export const dischargePatient = wrap(async (req, res) => {
   const before = await getAdmissionRow(req.params.id);
   if (!before) throw notFound("Admission not found.");
-  const admission = await discharge(before.id, req.body);
-  await audit(req, { action: "Update", module: "Admissions", summary: `Discharged ${before.patient_name} (${before.patient_id}) from ${before.ward} ${before.bed}: ${req.body.outcome}` });
-  res.json({ admission });
+  const { admission, charged, unpriced } = await discharge(before.id, req.body, req.user);
+  await audit(req, { action: "Update", module: "Admissions", summary: `Discharged ${before.patient_name} (${before.patient_id}) from ${before.ward} ${before.bed}: ${req.body.outcome}${charged ? `; ${Number(charged.amount).toFixed(2)} bed charges (${charged.days} day${charged.days === 1 ? "" : "s"}) added to invoice ${charged.invoiceId}` : ""}${unpriced ? `; no price found for "${unpriced}", bed days not billed` : ""}` });
+  res.json({ admission, charged, unpriced });
 });

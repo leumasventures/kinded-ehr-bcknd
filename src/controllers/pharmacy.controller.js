@@ -1,6 +1,6 @@
-import { notFound, wrap } from "../utils/errors.js";
+import { bad, notFound, wrap } from "../utils/errors.js";
 import { audit } from "../services/audit.service.js";
-import { adjustStock, cancelPrescription, createDrug, dispense, drugOut, getDrug, getPrescription, listDrugs, listMovements, listPrescriptions, prescribe, updateDrug } from "../services/pharmacy.service.js";
+import { adjustStock, cancelPrescription, createDrug, dispense, dispenseNow, drugOut, getDrug, getPrescription, listDispensed, listDrugs, listMovements, listPrescriptions, prescribe, updateDrug } from "../services/pharmacy.service.js";
 import { STATUSES } from "../validators/pharmacy.validator.js";
 
 const money = (n) => Number(n).toFixed(2);
@@ -72,6 +72,28 @@ export const dispenseOne = wrap(async (req, res) => {
   await audit(req, { action: "Update", module: "Pharmacy", summary: `Dispensed ${prescription.id} for ${who(prescription)}${charged ? `; ${money(charged.amount)} added to invoice ${charged.invoiceId}` : ""}` });
   // lowStock tells the screen the drug has reached its reorder level.
   res.json({ prescription, charged, lowStock });
+});
+
+// Counter dispensing: one patient, one or more drugs (optionally each fulfilling a pending prescription), billed at the Price List price.
+export const counterDispense = wrap(async (req, res) => {
+  const { patientId, items, prescriberName } = req.body ?? {};
+  if (typeof patientId !== "string" || !patientId.trim()) throw bad("Choose a patient.");
+  if (!Array.isArray(items) || items.length === 0 || items.length > 40) throw bad("Add between 1 and 40 items.");
+  const clean = items.map((i) => ({ drugId: String(i?.drugId ?? ""), quantity: Number(i?.quantity), rxId: i?.rxId ? String(i.rxId).slice(0, 20) : undefined }));
+  for (const i of clean) {
+    if (!i.drugId) throw bad("Every line needs a drug.");
+    if (!Number.isInteger(i.quantity) || i.quantity < 1 || i.quantity > 10000) throw bad("Quantities must be whole numbers from 1 to 10000.");
+  }
+  const result = await dispenseNow({ patientId: patientId.trim().slice(0, 20), items: clean, prescriberName: typeof prescriberName === "string" ? prescriberName.trim().slice(0, 120) : undefined }, req.user);
+  const first = result.dispensed[0];
+  await audit(req, { action: "Update", module: "Pharmacy", summary: `Dispensed ${result.dispensed.length} item${result.dispensed.length === 1 ? "" : "s"} (${result.dispensed.map((p) => p.id).join(", ")}) for ${who(first)}${result.charged ? `; ${money(result.charged.amount)} added to invoice ${result.charged.invoiceId}` : "; nothing billed (no price set)"}` });
+  res.status(201).json(result);
+});
+
+// The dispensing log, newest first. ?from=YYYY-MM-DD&to=YYYY-MM-DD optional.
+export const dispensed = wrap(async (req, res) => {
+  const day = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s ?? "")) ? String(s) : undefined);
+  res.json({ dispensed: await listDispensed({ from: day(req.query.from), to: day(req.query.to), limit: req.query.limit }) });
 });
 
 export const cancel = wrap(async (req, res) => {

@@ -18,6 +18,7 @@ const SCHEMA_FILES = [
   "settings.sql",
   "doctor_profiles.sql",
   "accounts.sql",
+  "clinical_notes.sql",
 ];
 
 /**

@@ -2,6 +2,13 @@ import { query, tx } from "../config/database.js";
 import { bad, conflict, notFound } from "../utils/errors.js";
 import { WARDS, bedsOf, wardNamed } from "../validators/admission.validator.js";
 import { lockName, nextCounter, todayISO } from "./ids.js";
+import { addCharges } from "./billing.service.js";
+
+// The Price List item that holds each ward's daily bed rate (same names the Admissions page has always used).
+const RATE_NAME = { "General Ward": "General ward", Maternity: "Semi-private room", Pediatrics: "Paediatric ward", ICU: "Intensive care unit (ICU)" };
+
+/** Calendar days of stay, at least 1. Matches stayDays() on the Admissions page. */
+const stayDays = (from, to) => Math.max(1, Math.round((Date.parse(`${String(to).slice(0, 10)}T00:00:00Z`) - Date.parse(`${String(from).slice(0, 10)}T00:00:00Z`)) / 86_400_000));
 
 const SELECT = "SELECT a.*, p.name AS patient_name FROM admissions a JOIN patients p ON p.id = a.patient_id";
 
@@ -91,7 +98,14 @@ export async function transfer(id, { ward, bed }, by) {
   return admissionOut(await getAdmissionRow(id));
 }
 
-export async function discharge(id, { outcome, notes = "", dischargedOn = todayISO() }) {
+/**
+ * Discharges the patient and, in the same transaction, bills the bed-days (days x the ward's daily rate from the Price List)
+ * to the patient's open invoice. Returns { admission, charged }; charged is null when the ward has no price, and
+ * `unpriced` then names the Price List item to add so the stay can be billed by hand.
+ */
+export async function discharge(id, { outcome, notes = "", dischargedOn = todayISO() }, by = {}) {
+  let charged = null;
+  let unpriced = null;
   await tx(async (conn) => {
     const [[a]] = await conn.query("SELECT * FROM admissions WHERE id = ? FOR UPDATE", [id]);
     if (!a) throw notFound("Admission not found.");
@@ -99,8 +113,18 @@ export async function discharge(id, { outcome, notes = "", dischargedOn = todayI
     if (dischargedOn < a.admitted_on) throw bad("The discharge date can't be before the admission date.");
     if (dischargedOn > todayISO()) throw bad("The discharge date can't be in the future.");
     await conn.query("UPDATE admissions SET status = 'Discharged', discharged_on = ?, outcome = ?, discharge_notes = ? WHERE id = ?", [dischargedOn, outcome, notes || null, id]);
+
+    const rateName = RATE_NAME[a.ward];
+    const [[rate]] = rateName ? await conn.query("SELECT price FROM price_list WHERE active = 1 AND name = ? AND price > 0 ORDER BY price DESC LIMIT 1", [rateName]) : [[]];
+    if (!rate) {
+      unpriced = rateName ?? a.ward;
+      return;
+    }
+    const days = stayDays(a.admitted_on, dischargedOn);
+    const r = await addCharges({ id: a.patient_id }, `admission:${id}`, [{ description: `${a.ward} bed, per day (${a.bed})`, qty: days, unitPrice: Number(rate.price) }], { createdBy: by.id ?? null, conn });
+    if (r) charged = { invoiceId: r.invoiceId, amount: r.amount, days };
   });
-  return admissionOut(await getAdmissionRow(id));
+  return { admission: admissionOut(await getAdmissionRow(id)), charged, unpriced };
 }
 
 export const wardOf = (name) => wardNamed(name);

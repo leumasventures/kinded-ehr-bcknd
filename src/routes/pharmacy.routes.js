@@ -19,6 +19,9 @@ r.get("/prescriptions", requireAny(["Pharmacy", "view"], ["Doctors", "view"]), c
 r.get("/prescriptions/:id", requireAny(["Pharmacy", "view"], ["Doctors", "view"]), c.get);
 r.post("/prescriptions", requirePerm("Doctors", "create"), validate(prescribeSchema), c.create);
 r.post("/prescriptions/:id/dispense", requirePerm("Pharmacy", "edit"), c.dispenseOne);
+// Dispensing at the counter (walk-in, or confirming a doctor's pending prescriptions with the quantity handed over), and the log.
+r.post("/dispense", requirePerm("Pharmacy", "edit"), c.counterDispense);
+r.get("/dispensed", requirePerm("Pharmacy", "view"), c.dispensed);
 r.post("/prescriptions/:id/cancel", requireAny(["Pharmacy", "edit"], ["Doctors", "edit"]), validate(cancelSchema), c.cancel);
 
 export default r;

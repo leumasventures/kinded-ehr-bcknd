@@ -5,6 +5,7 @@
 import { query, tx } from "../config/database.js";
 import { bad, conflict, notFound } from "../utils/errors.js";
 import { addCharges, removeCharges } from "./billing.service.js";
+import { postLabResultNote } from "./clinicalnote.service.js";
 
 /** mysql2 needs one placeholder per value for IN lists. */
 const expandIn = (ids) => {
@@ -151,7 +152,10 @@ export const enterResults = (id, results, by) =>
       await conn.query("UPDATE lab_order_tests SET result_value = ?, unit = ?, reference_range = ?, flag = ? WHERE id = ? AND order_id = ?", [r.value, r.unit || null, r.referenceRange || null, r.flag, r.testId, id]);
     }
     await conn.query("UPDATE lab_orders SET status = 'Resulted', resulted_at = NOW(), resulted_by = ? WHERE id = ?", [by.id, id]);
-    return getOrder(id, conn);
+    const done = await getOrder(id, conn);
+    // The results go into the patient's chart in the same transaction, so a result is never "ready" without being on the chart.
+    await postLabResultNote(conn, done, by);
+    return done;
   });
 
 /** A doctor confirms they have seen the results. */

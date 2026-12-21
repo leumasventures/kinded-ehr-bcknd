@@ -26,6 +26,22 @@ const nextCounter = async (conn, name) => {
 };
 const like = (s) => `%${s.replace(/[\\%_]/g, "\\$&")}%`;
 const drugLabel = (d) => [d.name, d.strength, d.form].filter(Boolean).join(" ");
+const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
+/**
+ * The selling price of a drug: the active Price List entry with the drug's name (the full label "Name 500mg Tablet" first,
+ * then the bare name, preferring a drug-type category), otherwise the price on the drug record itself.
+ * The server decides the price, so a screen can never bill a different amount than the Price List says.
+ */
+async function priceFor(conn, drug) {
+  const label = drugLabel(drug);
+  const rows = await q(
+    conn,
+    "SELECT price FROM price_list WHERE active = 1 AND price > 0 AND (LOWER(name) = LOWER(?) OR LOWER(name) = LOWER(?)) ORDER BY (LOWER(name) = LOWER(?)) DESC, (category REGEXP 'drug|pharm|medic') DESC LIMIT 1",
+    [label, drug.name, label]
+  );
+  return rows.length ? Number(rows[0].price) : Number(drug.unit_price);
+}
 
 // ---------- drugs and stock ----------
 
@@ -183,7 +199,8 @@ export const dispense = (id, by) =>
     await conn.query("UPDATE drugs SET stock_qty = ? WHERE id = ?", [balance, drug.id]);
     await movement(conn, { drugId: drug.id, delta: -qty, balance, reason: "Dispensed", ref: id, by });
     await conn.query("UPDATE prescriptions SET status = 'Dispensed', dispensed_by = ?, dispensed_at = NOW() WHERE id = ?", [by.id, id]);
-    const charged = await addCharges({ id: rx.patient_id }, `rx:${id}`, [{ description: drugLabel(drug), qty, unitPrice: Number(drug.unit_price) }], { createdBy: by.id, conn });
+    const unitPrice = await priceFor(conn, drug);
+    const charged = await addCharges({ id: rx.patient_id }, `rx:${id}`, [{ description: drugLabel(drug), qty, unitPrice }], { createdBy: by.id, conn });
     return { prescription: await getPrescription(id, conn), charged: charged ? { invoiceId: charged.invoiceId, amount: charged.amount } : null, lowStock: balance <= Number(drug.reorder_level) };
   });
 
@@ -194,5 +211,120 @@ export async function cancelPrescription(id, reason) {
     if (rx.status !== "Pending") throw conflict(`A ${rx.status.toLowerCase()} prescription can't be cancelled.`);
     await conn.query("UPDATE prescriptions SET status = 'Cancelled', cancelled_at = NOW(), cancel_reason = ? WHERE id = ?", [reason, id]);
     return getPrescription(id, conn);
+  });
+}
+
+/**
+ * Dispenses at the counter: one or several drugs for one patient, in ONE transaction.
+ * Each line becomes a prescription row marked Dispensed (so the dispensing log and the pharmacy report see it), takes its
+ * quantity out of stock with a stock movement, and is billed at the Price List price on the patient's open invoice
+ * (source "rx:<id>"). A line can carry `rxId` to fulfil a doctor's pending prescription, with the quantity the
+ * pharmacist confirmed. All the drugs are locked first, in a fixed order, so two pharmacists can't take the last box
+ * together. If anything fails, nothing is saved.
+ */
+export const dispenseNow = ({ patientId, items, prescriberName }, by) =>
+  tx(async (conn) => {
+    if (!(await q(conn, "SELECT id FROM patients WHERE id = ?", [patientId])).length) throw bad("That patient isn't registered. Register the patient first.");
+
+    const drugIds = [...new Set(items.map((i) => i.drugId))].sort();
+    const _d = expandIn(drugIds);
+    const drugs = await q(conn, `SELECT * FROM drugs WHERE id IN ${_d.sql} ORDER BY id FOR UPDATE`, _d.params);
+    const drugById = new Map(drugs.map((d) => [d.id, d]));
+
+    const wanted = new Map();
+    for (const i of items) {
+      const d = drugById.get(i.drugId);
+      if (!d) throw bad("One of those drugs isn't on the list.");
+      if (!d.active) throw conflict(`${drugLabel(d)} has been switched off.`);
+      wanted.set(d.id, (wanted.get(d.id) ?? 0) + i.quantity);
+    }
+    for (const [id, qty] of wanted) {
+      const d = drugById.get(id);
+      if (Number(d.stock_qty) < qty) throw conflict(`Only ${d.stock_qty} of ${drugLabel(d)} in stock; ${qty} needed.`, { code: "out_of_stock", inStock: Number(d.stock_qty), needed: qty });
+    }
+
+    const balances = new Map(drugs.map((d) => [d.id, Number(d.stock_qty)]));
+    const ids = [];
+    const uncharged = [];
+    let amount = 0;
+    let invoiceId = null;
+    for (const i of items) {
+      const d = drugById.get(i.drugId);
+      let id = i.rxId;
+      if (id) {
+        const [rx] = await q(conn, "SELECT id, patient_id, drug_id, status FROM prescriptions WHERE id = ? FOR UPDATE", [id]);
+        if (!rx) throw notFound(`Prescription ${id} not found.`);
+        if (rx.status !== "Pending") throw conflict(`${id} is already ${rx.status.toLowerCase()}.`);
+        if (rx.patient_id !== patientId || rx.drug_id !== d.id) throw bad(`${id} doesn't match this patient and drug.`);
+        await conn.query("UPDATE prescriptions SET quantity = ?, status = 'Dispensed', dispensed_by = ?, dispensed_at = NOW() WHERE id = ?", [i.quantity, by.id, id]);
+      } else {
+        id = `RX-${await nextCounter(conn, "rx")}`;
+        await conn.query(
+          "INSERT INTO prescriptions (id, patient_id, prescriber_id, drug_id, dose, frequency, duration, quantity, instructions, status, created_at, dispensed_by, dispensed_at) VALUES (?,?,?,?,?,?,?,?,?, 'Dispensed', NOW(), ?, NOW())",
+          [id, patientId, by.id, d.id, "As dispensed", "As directed", null, i.quantity, prescriberName ? `Prescribed by ${prescriberName}`.slice(0, 255) : null, by.id]
+        );
+      }
+      ids.push(id);
+
+      const balance = balances.get(d.id) - i.quantity;
+      balances.set(d.id, balance);
+      await conn.query("UPDATE drugs SET stock_qty = ? WHERE id = ?", [balance, d.id]);
+      await movement(conn, { drugId: d.id, delta: -i.quantity, balance, reason: "Dispensed", ref: id, by });
+
+      const unitPrice = await priceFor(conn, d);
+      const charged = await addCharges({ id: patientId }, `rx:${id}`, [{ description: drugLabel(d), qty: i.quantity, unitPrice }], { createdBy: by.id, conn });
+      if (charged) {
+        amount = round2(amount + charged.amount);
+        invoiceId = charged.invoiceId;
+      } else {
+        uncharged.push(drugLabel(d)); // no price anywhere: dispensed and recorded, but nothing to bill
+      }
+    }
+
+    const lowStock = drugs.filter((d) => balances.get(d.id) <= Number(d.reorder_level)).map(drugLabel);
+    const dispensed = [];
+    for (const id of ids) dispensed.push(await getPrescription(id, conn));
+    return { dispensed, charged: invoiceId ? { invoiceId, amount } : null, uncharged, lowStock };
+  });
+
+/** The dispensing log: what was dispensed, to whom, and what it was billed at (the invoice line the dispensing created). */
+export async function listDispensed({ from, to, limit = 200 } = {}) {
+  const where = ["x.status = 'Dispensed'"];
+  const args = [];
+  if (from) (where.push("x.dispensed_at >= ?"), args.push(from));
+  if (to) (where.push("x.dispensed_at < DATE_ADD(?, INTERVAL 1 DAY)"), args.push(to));
+  const n = Math.min(Math.max(Number(limit) || 200, 1), 500);
+  const rows = await query(
+    `SELECT x.id, x.patient_id, x.drug_id, x.quantity, x.instructions, DATE_FORMAT(x.dispensed_at, '%Y-%m-%d') AS day,
+            p.name AS patient_name, g.name AS drug_name, g.strength, g.form,
+            u.name AS prescriber_name, d.name AS dispenser_name, ii.invoice_id, ii.unit_price AS charged_price
+       FROM prescriptions x
+       JOIN patients p ON p.id = x.patient_id
+       JOIN drugs g ON g.id = x.drug_id
+       LEFT JOIN users u ON u.id = x.prescriber_id
+       LEFT JOIN users d ON d.id = x.dispensed_by
+       LEFT JOIN invoice_items ii ON ii.source = CONCAT('rx:', x.id) AND ii.patient_id = x.patient_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY x.dispensed_at DESC, x.id DESC LIMIT ${n}`,
+    args
+  );
+  return rows.map((r) => {
+    const unitPrice = r.charged_price == null ? 0 : Number(r.charged_price);
+    const quantity = Number(r.quantity);
+    const named = /^Prescribed by /.test(r.instructions ?? "") ? r.instructions.slice("Prescribed by ".length) : null;
+    return {
+      id: r.id,
+      date: r.day,
+      patientId: r.patient_id,
+      patient: r.patient_name,
+      prescriber: named ?? r.prescriber_name ?? null,
+      dispensedBy: r.dispenser_name ?? null,
+      drugId: r.drug_id,
+      drug: drugLabel({ name: r.drug_name, strength: r.strength, form: r.form }),
+      quantity,
+      unitPrice,
+      value: round2(unitPrice * quantity),
+      invoiceId: r.invoice_id ?? null,
+    };
   });
 }
