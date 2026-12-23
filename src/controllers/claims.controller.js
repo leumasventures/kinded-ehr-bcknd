@@ -1,6 +1,6 @@
 import { notFound, wrap } from "../utils/errors.js";
 import { audit } from "../services/audit.service.js";
-import { CLAIM_STATUSES, approveClaim, claimableByPayer, createClaim, getClaim, listClaims, recordClaimPayment, rejectClaim, submitClaim } from "../services/billing.service.js";
+import { CLAIM_STATUSES, approveClaim, claimableByPayer, createClaim, deleteDraftClaim, getClaim, listClaims, recordClaimPayment, rejectClaim, submitClaim } from "../services/billing.service.js";
 
 const money = (n) => Number(n).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const by = (req) => ({ id: req.user.id, name: req.user.name });
@@ -39,4 +39,9 @@ export const pay = wrap(async (req, res) => {
   const { claim, posted } = await recordClaimPayment({ id: req.params.id, amount: req.body.amount, date: req.body.date, reference: req.body.reference || undefined }, by(req));
   await audit(req, { action: "Payment", module: "Billing", summary: `Received ${money(req.body.amount)} from ${claim.payer} on claim ${claim.id} across ${posted.length} invoice(s)` });
   res.status(201).json({ claim, posted });
+});
+export const remove = wrap(async (req, res) => {
+  const claim = await deleteDraftClaim(req.params.id);
+  await audit(req, { action: "Delete", module: "Billing", summary: `Deleted draft claim ${claim.id} to ${claim.payer}, ${money(claim.total)}` });
+  res.json({ ok: true });
 });

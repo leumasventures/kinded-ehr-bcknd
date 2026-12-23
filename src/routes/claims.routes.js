@@ -16,4 +16,5 @@ router.post("/:id/submit", requirePerm("Billing", "edit"), validate(submitClaimB
 router.post("/:id/approve", requirePerm("Billing", "edit"), validate(approveClaimBody, "Enter the approved amount."), c.approve);
 router.post("/:id/reject", requirePerm("Billing", "edit"), validate(rejectClaimBody, "Give the reason."), c.reject);
 router.post("/:id/payments", requirePerm("Billing", "edit"), validate(claimPaymentBody, "Check the payment."), c.pay);
+router.delete("/:id", requirePerm("Billing", "edit"), c.remove);
 export default router;

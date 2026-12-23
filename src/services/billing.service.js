@@ -228,12 +228,13 @@ function claimOutstanding(c) {
 }
 
 async function loadClaims(conn, where = "", params = [], suffix = "ORDER BY c.created_at DESC, c.id DESC") {
-  const rows = await q(conn, `SELECT c.* FROM claims c ${where} ${suffix}`, params);
+  // Times go out as milliseconds, and the person's name rather than their user id.
+  const rows = await q(conn, `SELECT c.*, UNIX_TIMESTAMP(c.created_at) * 1000 AS created_ms, u.name AS created_by_name FROM claims c LEFT JOIN users u ON u.id = c.created_by ${where} ${suffix}`, params);
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const _cid = expandIn(ids);
   const lines = await q(conn, `SELECT cl.*, p.name AS patient_name FROM claim_lines cl JOIN patients p ON p.id = cl.patient_id WHERE cl.claim_id IN ${_cid.sql} ORDER BY cl.id`, _cid.params);
-  const events = await q(conn, `SELECT * FROM claim_events WHERE claim_id IN ${_cid.sql} ORDER BY id`, _cid.params);
+  const events = await q(conn, `SELECT *, UNIX_TIMESTAMP(at) * 1000 AS at_ms FROM claim_events WHERE claim_id IN ${_cid.sql} ORDER BY id`, _cid.params);
   return rows.map((r) => {
     const claim = {
       id: r.id,
@@ -247,9 +248,9 @@ async function loadClaims(conn, where = "", params = [], suffix = "ORDER BY c.cr
       approvedAmount: r.approved_amount === null ? undefined : Number(r.approved_amount),
       receivedAmount: Number(r.received_amount),
       rejectionReason: r.rejection_reason ?? undefined,
-      createdBy: r.created_by ?? undefined,
-      createdAt: r.created_at,
-      history: events.filter((e) => e.claim_id === r.id).map((e) => ({ at: e.at, by: e.by_name, text: e.text })),
+      createdBy: r.created_by_name ?? r.created_by ?? "",
+      createdAt: Math.round(Number(r.created_ms)),
+      history: events.filter((e) => e.claim_id === r.id).map((e) => ({ at: Math.round(Number(e.at_ms)), by: e.by_name, text: e.text })),
     };
     return { ...claim, total: claimTotal(claim.lines), outstanding: claimOutstanding(claim) };
   });
@@ -288,7 +289,7 @@ export async function createClaim({ payer, payerType, invoiceIds }, by) {
     const _tid = expandIn(ids);
     const taken = await q(conn, `SELECT cl.invoice_id FROM claim_lines cl JOIN claims c ON c.id = cl.claim_id WHERE c.status <> 'Rejected' AND cl.invoice_id IN ${_tid.sql}`, _tid.params);
     if (taken.length) throw conflict(`${taken[0].invoice_id} is already in another claim.`);
-    const patients = ((pids) => { const e = expandIn(pids); return q(conn, `SELECT id, payer, payer_name, member_id FROM patients WHERE id IN ${e.sql}`, e.params); })([...new Set(invoices.map((i) => i.patientId))]);
+    const patients = await ((pids) => { const e = expandIn(pids); return q(conn, `SELECT id, payer, payer_name, member_id FROM patients WHERE id IN ${e.sql}`, e.params); })([...new Set(invoices.map((i) => i.patientId))]);
     const byId = new Map(patients.map((p) => [p.id, p]));
     for (const inv of invoices) {
       const p = byId.get(inv.patientId);
@@ -304,6 +305,17 @@ export async function createClaim({ payer, payerType, invoiceIds }, by) {
   });
   return getClaim(id);
 }
+
+/** Only a draft can be removed: nothing has been sent to the payer. Its invoices become claimable again. */
+export const deleteDraftClaim = (id) =>
+  tx(async (conn) => {
+    const c = await lockClaim(conn, id);
+    if (c.status !== "Draft") throw conflict(`Only a draft claim can be deleted (this one is ${c.status.toLowerCase()}).`);
+    await conn.query("DELETE FROM claim_events WHERE claim_id = ?", [id]);
+    await conn.query("DELETE FROM claim_lines WHERE claim_id = ?", [id]);
+    await conn.query("DELETE FROM claims WHERE id = ?", [id]);
+    return c;
+  });
 
 export const submitClaim = ({ id, submittedOn = todayISO(), reference }, by) =>
   tx(async (conn) => {
@@ -375,7 +387,7 @@ export async function claimableByPayer() {
   );
   if (!rows.length) return [];
   const invoices = (await loadInvoices(direct, `WHERE i.id IN ${expandIn(rows.map((r) => r.id)).sql}`, expandIn(rows.map((r) => r.id)).params)).filter((i) => i.balance > 0);
-  const patients = ((pids) => { const e = expandIn(pids); return query(`SELECT id, payer, payer_name, member_id FROM patients WHERE id IN ${e.sql}`, e.params); })([...new Set(invoices.map((i) => i.patientId))]);
+  const patients = await ((pids) => { const e = expandIn(pids); return query(`SELECT id, payer, payer_name, member_id FROM patients WHERE id IN ${e.sql}`, e.params); })([...new Set(invoices.map((i) => i.patientId))]);
   const byId = new Map(patients.map((p) => [p.id, p]));
   const groups = new Map();
   for (const invoice of invoices) {

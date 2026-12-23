@@ -189,7 +189,7 @@ test("patient merge: moves everything in one step, fills gaps, keeps a copy, and
   const inv = await billing.createInvoice({ patientId: dupe.id, items: [{ description: "Visit", qty: 1, unitPrice: 4000 }] }, by.id);
   const claim = await billing.createClaim({ payer: "AXA Mansard", payerType: "HMO", invoiceIds: [inv.id] }, by);
 
-  assert.deepEqual(await recordCounts(dupe.id), { Appointments: 1, "Clinical notes": 0, Invoices: 1, "Claim lines": 1 });
+  assert.deepEqual(await recordCounts(dupe.id), { Appointments: 1, "Clinical notes": 0, "Triage readings": 0, Invoices: 1, "Claim lines": 1 });
   assert.equal(await status(mergePatients(keep.id, keep.id, by)), 400);
   assert.equal(await status(mergePatients(keep.id, "P-9999", by)), 404);
 
