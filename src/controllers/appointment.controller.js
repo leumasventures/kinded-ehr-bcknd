@@ -1,6 +1,7 @@
 import { bad, conflict, notFound, wrap } from "../utils/errors.js";
 import { audit } from "../services/audit.service.js";
 import { TRANSITIONS, appointmentOut, countNotesFor, createAppointment, deleteAppointmentRow, getAppointment, listAppointments, setStatus, updateAppointment } from "../services/appointment.service.js";
+import { countTriageFor } from "../services/triage.service.js";
 import { getPatientRow } from "../services/patient.service.js";
 import { assertDoctor } from "../services/doctor.service.js";
 import { STATUSES } from "../validators/appointment.validator.js";
@@ -65,6 +66,7 @@ export const remove = wrap(async (req, res) => {
   if (!row) throw notFound("Appointment not found.");
   if (!["Scheduled", "Cancelled", "No-show"].includes(row.status)) throw conflict(`A ${row.status.toLowerCase()} appointment is part of the record and can't be deleted.`);
   if ((await countNotesFor(row.id)) > 0) throw conflict("Clinical notes are linked to this appointment, so it can't be deleted.");
+  if ((await countTriageFor(row.id)) > 0) throw conflict("Triage readings are linked to this appointment, so it can't be deleted.");
   await deleteAppointmentRow(row.id);
   await audit(req, { action: "Delete", module: "Appointments", summary: `Deleted appointment ${row.id} of ${row.patient_name} (${row.patient_id}) on ${row.appt_date} at ${row.appt_time}` });
   res.json({ ok: true });

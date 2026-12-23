@@ -14,6 +14,7 @@ import { patientOut } from "./patient.service.js";
 export const PATIENT_LINKS = [
   { label: "Appointments", table: "appointments" },
   { label: "Clinical notes", table: "clinical_notes" },
+  { label: "Triage readings", table: "triage" },
   { label: "Invoices", table: "invoices" },
   { label: null, table: "invoice_items" },
   { label: "Claim lines", table: "claim_lines" },

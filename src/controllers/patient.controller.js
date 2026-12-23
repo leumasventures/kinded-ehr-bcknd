@@ -3,6 +3,7 @@ import { audit } from "../services/audit.service.js";
 import { countForPatient } from "../services/appointment.service.js";
 import { countInvoicesFor } from "../services/billing.service.js";
 import { countNotes, createPatient, deletePatientRow, findDuplicates, getPatientRow, patientOut, searchPatients, updatePatient } from "../services/patient.service.js";
+import { countTriage } from "../services/triage.service.js";
 
 export const list = wrap(async (req, res) => {
   const q = String(req.query.search ?? "").trim().slice(0, 80);
@@ -51,6 +52,7 @@ export const remove = wrap(async (req, res) => {
   const row = await getPatientRow(req.params.id);
   if (!row) throw notFound("Patient not found.");
   if ((await countNotes(row.id)) > 0) throw conflict("This patient has clinical notes on file. Clinical records are kept, so the patient can't be deleted.");
+  if ((await countTriage(row.id)) > 0) throw conflict("This patient has triage readings on file. Clinical records are kept, so the patient can't be deleted.");
   if ((await countForPatient(row.id)) > 0) throw conflict("This patient has appointments on file, so the patient can't be deleted.");
   if ((await countInvoicesFor(row.id)) > 0) throw conflict("This patient has invoices on file, so the patient can't be deleted.");
   await deletePatientRow(row.id);
