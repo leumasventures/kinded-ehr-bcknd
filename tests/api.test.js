@@ -225,7 +225,7 @@ test("clinical records keep a patient from being deleted", async () => {
   const admin = await login(ADMIN.email, ADMIN.password);
   const t = admin.accessToken;
   const p = await api("POST", "/patients", { token: t, body: { name: "Has Notes", dob: "1980-02-02", gender: "Male", phone: "0900 000 0001" } });
-  await query("INSERT INTO clinical_notes (id, patient_id, category, body, author_id, author_name, event_at) VALUES ('n1', ?, 'Consultation', 'x', 'u-admin', 'Test Admin', NOW(3))", [p.body.patient.id]);
+  await query("INSERT INTO clinical_notes (id, patient_id, category, text, author_id, author_name, event_at, recorded_at) VALUES ('n1', ?, 'Consultation', 'x', 'u-admin', 'Test Admin', NOW(), NOW())", [p.body.patient.id]);
   assert.equal((await api("DELETE", `/patients/${p.body.patient.id}`, { token: t })).status, 409);
   const q = await api("POST", "/patients", { token: t, body: { name: "No Notes", dob: "1981-02-02", gender: "Male", phone: "0900 000 0002" } });
   assert.equal((await api("DELETE", `/patients/${q.body.patient.id}`, { token: t })).status, 200);

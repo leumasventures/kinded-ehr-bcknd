@@ -190,26 +190,6 @@ CREATE TABLE IF NOT EXISTS patient_merges (
   KEY idx_merges_kept (kept_id)
 ) ENGINE=InnoDB;
 
--- Clinical notes are never deleted. Corrections are addenda that point at the original.
-CREATE TABLE IF NOT EXISTS clinical_notes (
-  id             VARCHAR(40)  NOT NULL PRIMARY KEY,
-  patient_id     VARCHAR(20)  NOT NULL,
-  category       VARCHAR(40)  NOT NULL,
-  body           MEDIUMTEXT   NOT NULL,
-  author_id      VARCHAR(40)  NOT NULL,
-  author_name    VARCHAR(120) NOT NULL,
-  author_role    VARCHAR(80)  NOT NULL DEFAULT '',
-  event_at       DATETIME(3)  NOT NULL,
-  recorded_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  appointment_id VARCHAR(40)  NULL,
-  addendum_to    VARCHAR(40)  NULL,
-  locked         TINYINT(1)   NOT NULL DEFAULT 0,
-  revisions      JSON         NULL,
-  lock_log       JSON         NULL,
-  KEY idx_notes_patient (patient_id, event_at),
-  CONSTRAINT fk_notes_patient FOREIGN KEY (patient_id) REFERENCES patients(id)
-) ENGINE=InnoDB;
-
 -- Break-glass grants. The server issues, times and ends them; the browser only holds the right to ask.
 CREATE TABLE IF NOT EXISTS emergency_grants (
   id           BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,

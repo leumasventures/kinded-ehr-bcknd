@@ -35,6 +35,11 @@ export async function applySchema(conn) {
   const major = parseInt(version, 10);
   if (!mariadb && major < 8) warnings.push(`This is MySQL ${version}. Patient search and the admissions bed guard need MySQL 8 or newer (or MariaDB 10.2.5+). Ask your host to upgrade the database.`);
 
+  // Older databases have a clinical_notes table (text in a "body" column) that the app can't write to.
+  // Keep it under another name, let clinical_notes.sql create the right one, then copy any notes across.
+  const [oldNotes] = await conn.query("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'clinical_notes' AND column_name = 'body'");
+  if (oldNotes.length) await conn.query("RENAME TABLE clinical_notes TO clinical_notes_old");
+
   for (const file of SCHEMA_FILES) {
     try {
       await conn.query(read(file));
@@ -44,6 +49,13 @@ export async function applySchema(conn) {
       throw e;
     }
   }
+  // Safe to repeat: notes already copied are skipped.
+  const [kept] = await conn.query("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'clinical_notes_old'");
+  if (kept.length) {
+    await conn.query(`INSERT IGNORE INTO clinical_notes (id, patient_id, category, text, event_at, recorded_at, author_id, author_name, author_role, addendum_to, appointment_id, locked)
+      SELECT id, patient_id, category, body, event_at, recorded_at, author_id, author_name, author_role, addendum_to, appointment_id, IF(locked = 1, 1, NULL) FROM clinical_notes_old`);
+  }
+
   await conn.query("INSERT IGNORE INTO counters (name, value) VALUES ('patient', 1000), ('appointment', 200), ('invoice', 1000), ('claim', 1000), ('lab', 500), ('rx', 1000)");
 
   const statements = read("triggers.sql")
