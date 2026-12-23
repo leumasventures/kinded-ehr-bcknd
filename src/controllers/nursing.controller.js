@@ -30,8 +30,10 @@ export const board = wrap(async (req, res) => {
   res.json({ patients, board: patients });
 });
 
+// ?patientId= for one patient; without it, the notes of everyone admitted now (optionally ?ward=).
 export const notes = wrap(async (req, res) => {
-  res.json({ notes: await listNotes({ patientId: needPatient(req), limit: req.query.limit }) });
+  const patientId = req.query.patientId ? String(req.query.patientId).slice(0, 20) : undefined;
+  res.json({ notes: await listNotes({ patientId, ward: req.query.ward ? String(req.query.ward).slice(0, 60) : undefined, limit: req.query.limit }) });
 });
 
 export const createNote = wrap(async (req, res) => {

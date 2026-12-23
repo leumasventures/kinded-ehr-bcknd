@@ -38,11 +38,11 @@ export function alertsFor(v) {
   return out;
 }
 
-const VITALS_SELECT = `SELECT v.*, p.name AS patient_name, u.name AS recorded_by_name FROM nursing_vitals v JOIN patients p ON p.id = v.patient_id LEFT JOIN users u ON u.id = v.recorded_by`;
+const VITALS_SELECT = `SELECT v.*, UNIX_TIMESTAMP(v.recorded_at) * 1000 AS recorded_ms, p.name AS patient_name, u.name AS recorded_by_name FROM nursing_vitals v JOIN patients p ON p.id = v.patient_id LEFT JOIN users u ON u.id = v.recorded_by`;
 
 export function vitalsOut(r) {
   const v = { tempC: num(r.temp_c), pulse: num(r.pulse), respRate: num(r.resp_rate), bpSys: num(r.bp_sys), bpDia: num(r.bp_dia), spo2: num(r.spo2), weightKg: num(r.weight_kg) };
-  return { id: r.id, patientId: r.patient_id, patient: r.patient_name, admissionId: r.admission_id ?? null, ...v, notes: r.notes ?? null, recordedBy: r.recorded_by_name ?? null, recordedAt: r.recorded_at, alerts: alertsFor(v) };
+  return { id: r.id, patientId: r.patient_id, patient: r.patient_name, admissionId: r.admission_id ?? null, ...v, notes: r.notes ?? null, recordedBy: r.recorded_by_name ?? null, recordedAt: r.recorded_at, recordedMs: r.recorded_ms != null ? Number(r.recorded_ms) : null, alerts: alertsFor(v) };
 }
 
 export async function getVitals(id) {
@@ -72,7 +72,7 @@ export async function recordVitals(d, by) {
 /** Every admitted patient with their latest vitals, for the ward round. Patients with no reading yet show empty values. */
 export async function wardBoard({ ward } = {}) {
   const rows = await query(
-    `SELECT a.id AS admission_id, a.patient_id, a.ward, a.bed, p.name AS patient_name, v.id, v.temp_c, v.pulse, v.resp_rate, v.bp_sys, v.bp_dia, v.spo2, v.weight_kg, v.notes, v.recorded_at, NULL AS recorded_by_name
+    `SELECT a.id AS admission_id, a.patient_id, a.ward, a.bed, p.name AS patient_name, v.id, v.temp_c, v.pulse, v.resp_rate, v.bp_sys, v.bp_dia, v.spo2, v.weight_kg, v.notes, v.recorded_at, UNIX_TIMESTAMP(v.recorded_at) * 1000 AS recorded_ms, (SELECT name FROM users WHERE id = v.recorded_by) AS recorded_by_name
        FROM admissions a
        JOIN patients p ON p.id = a.patient_id
        LEFT JOIN nursing_vitals v ON v.id = (SELECT id FROM nursing_vitals WHERE patient_id = a.patient_id ORDER BY recorded_at DESC, id DESC LIMIT 1)
@@ -90,12 +90,18 @@ export async function wardBoard({ ward } = {}) {
   }));
 }
 
-const NOTE_SELECT = `SELECT n.id, n.patient_id, p.name AS patient_name, n.admission_id, n.note, n.created_at, u.name AS author FROM nursing_notes n JOIN patients p ON p.id = n.patient_id LEFT JOIN users u ON u.id = n.author_id`;
-const noteOut = (r) => ({ id: r.id, patientId: r.patient_id, patient: r.patient_name, admissionId: r.admission_id ?? null, note: r.note, author: r.author ?? null, createdAt: r.created_at });
+const NOTE_SELECT = `SELECT n.id, n.patient_id, p.name AS patient_name, n.admission_id, n.note, n.created_at, UNIX_TIMESTAMP(n.created_at) * 1000 AS created_ms, u.name AS author FROM nursing_notes n JOIN patients p ON p.id = n.patient_id LEFT JOIN users u ON u.id = n.author_id`;
+const noteOut = (r) => ({ id: r.id, patientId: r.patient_id, patient: r.patient_name, admissionId: r.admission_id ?? null, note: r.note, author: r.author ?? null, createdAt: r.created_at, createdMs: r.created_ms != null ? Number(r.created_ms) : null });
 
-export async function listNotes({ patientId, limit = 50 }) {
+/** One patient's notes, or (with no patient) the notes of everyone admitted now, optionally for one ward. */
+export async function listNotes({ patientId, ward, limit = 50 }) {
   const n = Math.min(Math.max(Number(limit) || 50, 1), 500);
-  return (await query(`${NOTE_SELECT} WHERE n.patient_id = ? ORDER BY n.created_at DESC, n.id DESC LIMIT ${n}`, [patientId])).map(noteOut);
+  if (patientId) return (await query(`${NOTE_SELECT} WHERE n.patient_id = ? ORDER BY n.created_at DESC, n.id DESC LIMIT ${n}`, [patientId])).map(noteOut);
+  const rows = await query(
+    `${NOTE_SELECT} JOIN admissions a ON a.patient_id = n.patient_id AND a.status = 'Admitted' ${ward ? "WHERE a.ward = ?" : ""} ORDER BY n.created_at DESC, n.id DESC LIMIT ${n}`,
+    ward ? [ward] : []
+  );
+  return rows.map(noteOut);
 }
 
 export async function addNote({ patientId, note }, by) {
