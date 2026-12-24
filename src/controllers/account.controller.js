@@ -80,3 +80,13 @@ export const remitRun = wrap(async (req, res) => {
   await audit(req, { action: "Payment", module: "Accounts", summary: `Remitted pension and PAYE for ${run.month}: ${money(run.totals.pension + run.totals.paye)} (${run.remittanceTxnId})` });
   res.json({ run });
 });
+export const updateRunLine = wrap(async (req, res) => {
+  const run = await svc.updateRunLine(req.params.id, req.params.employeeId, req.body);
+  await audit(req, { action: "Update", module: "Accounts", summary: `Changed this month's pay items for ${req.params.employeeId} on payroll ${run.month}: ${Object.keys(req.body).join(", ")}` });
+  res.json({ run });
+});
+export const discardRun = wrap(async (req, res) => {
+  const month = await svc.discardRun(req.params.id);
+  await audit(req, { action: "Delete", module: "Accounts", summary: `Discarded the draft payroll for ${month}` });
+  res.json({ ok: true });
+});

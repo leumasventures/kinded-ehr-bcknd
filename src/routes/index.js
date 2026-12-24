@@ -56,10 +56,7 @@ await mountOptional("/triage", "./triage.routes.js");
 await mountOptional("/dashboard", "./dashboard.routes.js");
 await mountOptional("/reports", "./report.routes.js");
 await mountOptional("/settings", "./settings.routes.js");
-// The money ledger. Mounted before the profile router below: a path it does not define falls through to that one.
-await mountOptional("/accounts", "./accounts.routes.js");
-
-// The signed-in person's own profile (kept at its old address, and at /account).
+// Money accounts, the ledger and payroll (also reachable at /account).
 api.use("/accounts", accounts);
 api.use("/account", accounts);
 

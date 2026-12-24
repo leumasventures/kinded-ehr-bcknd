@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { importSimpleLedger } from "./importSimpleLedger.js";
 
 const read = (name) => readFileSync(new URL(`../sql/${name}`, import.meta.url), "utf8");
 
@@ -72,5 +73,6 @@ export async function applySchema(conn) {
     if (!TRIGGER_DENIED.has(e.errno)) throw e;
     warnings.push("The database refused to create triggers, so the audit log is not locked against edits at database level. It is still hash-chained and 'verify' will catch any change. Ask your host to allow triggers for this user.");
   }
+  warnings.push(...(await importSimpleLedger(conn)));
   return { version, warnings };
 }

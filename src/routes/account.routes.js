@@ -25,6 +25,8 @@ router.delete("/employees/:id", A("delete"), c.deleteEmployee);
 
 router.get("/payroll", A("view"), c.listRuns);
 router.post("/payroll", A("create"), validate(v.preparePayrollBody, "Choose a month."), c.prepareRun);
+router.put("/payroll/:id/lines/:employeeId", A("create"), validate(v.runLineBody, "Check the amounts."), c.updateRunLine);
+router.delete("/payroll/:id", A("create"), c.discardRun);
 router.post("/payroll/:id/pay", A("edit"), validate(v.payPayrollBody, "Choose the account."), c.payRun);
 router.post("/payroll/:id/remit", A("edit"), validate(v.remitPayrollBody, "Choose the account."), c.remitRun);
 export default router;

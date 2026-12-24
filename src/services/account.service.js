@@ -201,6 +201,40 @@ export async function prepareRun(month, bonuses = {}) {
   return getRun(id);
 }
 
+const lockDraft = async (conn, id) => {
+  const [[run]] = await conn.query("SELECT * FROM payroll_runs WHERE id = ? FOR UPDATE", [id]);
+  if (!run) throw notFound("Payroll run not found.");
+  if (run.status !== "Draft") throw conflict("This month has already been paid and can't be changed.");
+  return run;
+};
+
+/** Changes one person's bonus, PAYE or other deductions for this month only. Their saved pay details stay as they are. */
+export async function updateRunLine(id, employeeId, { bonus, paye, other }) {
+  await tx(async (conn) => {
+    await lockName(conn, "ledger"); // the same lock as paying, so figures can't change while the month is being paid
+    await lockDraft(conn, id);
+    const [[l]] = await conn.query("SELECT * FROM payroll_lines WHERE run_id = ? AND employee_id = ?", [id, employeeId]);
+    if (!l) throw notFound("That person isn't on this payroll.");
+    const next = { bonus: round2(bonus ?? l.bonus), paye: round2(paye ?? l.paye), other: round2(other ?? l.other) };
+    const gross = round2(Number(l.basic) + Number(l.allowances) + next.bonus);
+    const net = round2(gross - Number(l.pension) - next.paye - next.other);
+    if (net < 0) throw bad(`${l.name}'s deductions would be more than their pay.`);
+    await conn.query("UPDATE payroll_lines SET bonus = ?, paye = ?, other = ?, gross = ?, net = ? WHERE id = ?", [next.bonus, next.paye, next.other, gross, net, l.id]);
+  });
+  return getRun(id);
+}
+
+/** A draft moved no money, so it can be thrown away. */
+export async function discardRun(id) {
+  return tx(async (conn) => {
+    await lockName(conn, "ledger");
+    const run = await lockDraft(conn, id);
+    await conn.query("DELETE FROM payroll_lines WHERE run_id = ?", [id]);
+    await conn.query("DELETE FROM payroll_runs WHERE id = ?", [id]);
+    return run.month;
+  });
+}
+
 /** Pays the run: one "Salaries & wages" expense for the total net pay, posted in the same transaction as the status change. */
 export async function payRun(id, { accountId, date = todayISO() }, by) {
   await tx(async (conn) => {

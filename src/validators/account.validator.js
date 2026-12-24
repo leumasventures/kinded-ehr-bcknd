@@ -54,5 +54,6 @@ export const updateEmployeeBody = employeeBody.partial();
 
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use the format YYYY-MM");
 export const preparePayrollBody = z.object({ month, bonuses: z.record(z.string(), money("Bonus")).default({}) });
+export const runLineBody = z.object({ bonus: money("Bonus"), paye: money("PAYE"), other: money("Other deductions") }).partial();
 export const payPayrollBody = z.object({ accountId: z.string().trim().min(1, "Choose the account the salaries are paid from").max(20), date: isoDate.optional() });
 export const remitPayrollBody = z.object({ accountId: z.string().trim().min(1, "Choose the account the remittance is paid from").max(20), date: isoDate.optional() });
