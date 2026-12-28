@@ -21,6 +21,7 @@ const SCHEMA_FILES = [
   "accounts.sql",
   "clinical_notes.sql",
   "triage.sql",
+  "documents.sql",
   "nursing_care.sql",
   "nursing_procedures.sql",
 ];

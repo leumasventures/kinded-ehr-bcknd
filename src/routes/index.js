@@ -53,6 +53,7 @@ await mountOptional("/pharmacy", "./pharmacy.routes.js");
 await mountOptional("/nursing", "./nursing.routes.js");
 await mountOptional("/clinical-notes", "./clinicalnote.routes.js");
 await mountOptional("/triage", "./triage.routes.js");
+await mountOptional("/documents", "./document.routes.js");
 await mountOptional("/dashboard", "./dashboard.routes.js");
 await mountOptional("/reports", "./report.routes.js");
 await mountOptional("/settings", "./settings.routes.js");

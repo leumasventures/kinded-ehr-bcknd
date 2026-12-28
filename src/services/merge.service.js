@@ -15,6 +15,7 @@ export const PATIENT_LINKS = [
   { label: "Appointments", table: "appointments" },
   { label: "Clinical notes", table: "clinical_notes" },
   { label: "Triage readings", table: "triage" },
+  { label: "Issued documents", table: "issued_documents" },
   { label: "Invoices", table: "invoices" },
   { label: null, table: "invoice_items" },
   { label: "Claim lines", table: "claim_lines" },
