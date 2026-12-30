@@ -1,10 +1,11 @@
-import { conflict, notFound, wrap } from "../utils/errors.js";
+import { bad, conflict, notFound, wrap } from "../utils/errors.js";
 import { audit } from "../services/audit.service.js";
 import { countForPatient } from "../services/appointment.service.js";
 import { countInvoicesFor } from "../services/billing.service.js";
 import { countNotes, createPatient, deletePatientRow, findDuplicates, getPatientRow, patientOut, searchPatients, updatePatient } from "../services/patient.service.js";
 import { countTriage } from "../services/triage.service.js";
 import { countDocuments } from "../services/document.service.js";
+import { mergePatients, recordCounts } from "../services/merge.service.js";
 
 export const list = wrap(async (req, res) => {
   const q = String(req.query.search ?? "").trim().slice(0, 80);
@@ -57,7 +58,25 @@ export const remove = wrap(async (req, res) => {
   if ((await countDocuments(row.id)) > 0) throw conflict("This patient has issued documents on file. Clinical records are kept, so the patient can't be deleted.");
   if ((await countForPatient(row.id)) > 0) throw conflict("This patient has appointments on file, so the patient can't be deleted.");
   if ((await countInvoicesFor(row.id)) > 0) throw conflict("This patient has invoices on file, so the patient can't be deleted.");
+  // Anything else on file (admissions, prescriptions, lab, nursing) also keeps the patient.
+  const linked = Object.entries(await recordCounts(row.id)).find(([, n]) => n > 0);
+  if (linked) throw conflict(`This patient has ${linked[0].toLowerCase()} on file, so the patient can't be deleted.`);
   await deletePatientRow(row.id);
   await audit(req, { action: "Delete", module: "Patients", summary: `Deleted patient ${row.name} (${row.id})` });
   res.json({ ok: true });
+});
+
+/** What would move, so the person merging can see it first. */
+export const counts = wrap(async (req, res) => {
+  const row = await getPatientRow(req.params.id);
+  if (!row) throw notFound("Patient not found.");
+  res.json({ counts: await recordCounts(row.id) });
+});
+
+export const merge = wrap(async (req, res) => {
+  const duplicateId = String(req.body?.duplicateId ?? "").trim().slice(0, 20);
+  if (!duplicateId) throw bad("Choose the other registration.");
+  const result = await mergePatients(req.params.id, duplicateId, req.user);
+  await audit(req, { action: "Update", module: "Patients", summary: `Merged duplicate registration ${duplicateId} into ${result.patient.id}: ${result.total} record${result.total === 1 ? "" : "s"} moved` });
+  res.json({ patient: result.patient, moved: result.moved, total: result.total });
 });

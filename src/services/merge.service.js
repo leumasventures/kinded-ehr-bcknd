@@ -16,6 +16,14 @@ export const PATIENT_LINKS = [
   { label: "Clinical notes", table: "clinical_notes" },
   { label: "Triage readings", table: "triage" },
   { label: "Issued documents", table: "issued_documents" },
+  { label: "Admissions", table: "admissions" },
+  { label: "Prescriptions", table: "prescriptions" },
+  { label: "Lab orders", table: "lab_orders" },
+  { label: "Vital signs", table: "nursing_vitals" },
+  { label: "Nursing notes", table: "nursing_notes" },
+  { label: "Nursing tasks", table: "nursing_tasks" },
+  { label: "Medication records", table: "medication_administrations" },
+  { label: "Nursing procedures", table: "nursing_procedures" },
   { label: "Invoices", table: "invoices" },
   { label: null, table: "invoice_items" },
   { label: "Claim lines", table: "claim_lines" },
@@ -52,6 +60,8 @@ export function mergedFields(keep, dupe) {
     blood_group: unknown(keep.blood_group) ? dupe.blood_group : keep.blood_group,
     genotype: unknown(keep.genotype) ? dupe.genotype : keep.genotype,
     allergies: unionAllergies(keep.allergies, dupe.allergies),
+    // The payer and its details move together, so a record is never "Self-pay" with someone's insurer attached.
+    ...(keep.payer === "Self-pay" && dupe.payer !== "Self-pay" ? { payer: dupe.payer } : {}),
     kin_name: keep.kin_name || dupe.kin_name,
     kin_relation: keep.kin_name ? keep.kin_relation : dupe.kin_relation,
     kin_phone: keep.kin_phone || dupe.kin_phone,
@@ -77,6 +87,8 @@ export async function mergePatients(keepId, dupeId, by) {
     if (!keep || !dupe) throw notFound("One of the patients is no longer on the register.");
     const blocked = mergeBlocker(keep, dupe);
     if (blocked) throw conflict(blocked);
+    const [[{ admitted }]] = await conn.query("SELECT COUNT(DISTINCT patient_id) AS admitted FROM admissions WHERE status = 'Admitted' AND patient_id IN (?)", [[keep.id, dupe.id]]);
+    if (Number(admitted) > 1) throw conflict("Both registrations are currently admitted. Discharge one of them first, then merge.");
 
     const next = mergedFields(keep, dupe);
     const moved = {};
