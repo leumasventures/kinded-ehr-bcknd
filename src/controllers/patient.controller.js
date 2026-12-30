@@ -4,6 +4,7 @@ import { countForPatient } from "../services/appointment.service.js";
 import { countInvoicesFor } from "../services/billing.service.js";
 import { countNotes, createPatient, deletePatientRow, findDuplicates, getPatientRow, patientOut, searchPatients, updatePatient } from "../services/patient.service.js";
 import { countTriage } from "../services/triage.service.js";
+import { patientSummary } from "../services/summary.service.js";
 import { countDocuments } from "../services/document.service.js";
 import { mergePatients, recordCounts } from "../services/merge.service.js";
 
@@ -79,4 +80,11 @@ export const merge = wrap(async (req, res) => {
   const result = await mergePatients(req.params.id, duplicateId, req.user);
   await audit(req, { action: "Update", module: "Patients", summary: `Merged duplicate registration ${duplicateId} into ${result.patient.id}: ${result.total} record${result.total === 1 ? "" : "s"} moved` });
   res.json({ patient: result.patient, moved: result.moved, total: result.total });
+});
+
+// Opening the record itself is what gets audited (see get); this fills in the rest of the same screen.
+export const summary = wrap(async (req, res) => {
+  const row = await getPatientRow(req.params.id);
+  if (!row) throw notFound("Patient not found.");
+  res.json({ summary: await patientSummary(row.id, req.user.permissions) });
 });
