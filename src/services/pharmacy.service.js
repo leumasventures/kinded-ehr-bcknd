@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { query, tx } from "../config/database.js";
 import { bad, conflict, notFound } from "../utils/errors.js";
 import { addCharges } from "./billing.service.js";
+import { todayISO } from "./ids.js";
 
 /** mysql2 needs one placeholder per value for IN lists. */
 const expandIn = (ids) => {
@@ -45,7 +46,7 @@ async function priceFor(conn, drug) {
 
 // ---------- drugs and stock ----------
 
-export const drugOut = (r) => ({ id: r.id, name: r.name, strength: r.strength || null, form: r.form || null, label: drugLabel(r), unitPrice: Number(r.unit_price), stockQty: Number(r.stock_qty), reorderLevel: Number(r.reorder_level), low: Number(r.stock_qty) <= Number(r.reorder_level), active: !!r.active });
+export const drugOut = (r) => ({ id: r.id, name: r.name, strength: r.strength || null, form: r.form || null, label: drugLabel(r), unitPrice: Number(r.unit_price), stockQty: Number(r.stock_qty), reorderLevel: Number(r.reorder_level), low: Number(r.stock_qty) <= Number(r.reorder_level), active: !!r.active, category: r.category || null, unit: r.unit || null, expiry: r.expiry ?? null });
 
 export async function getDrug(id) {
   const [row] = await query("SELECT * FROM drugs WHERE id = ?", [id]);
@@ -70,7 +71,7 @@ export async function createDrug(d, by) {
   const id = randomUUID();
   try {
     await tx(async (conn) => {
-      await conn.query("INSERT INTO drugs (id, name, strength, form, unit_price, stock_qty, reorder_level, active) VALUES (?,?,?,?,?,?,?,1)", [id, d.name, d.strength || "", d.form || "", d.unitPrice, d.stockQty, d.reorderLevel]);
+      await conn.query("INSERT INTO drugs (id, name, strength, form, unit_price, stock_qty, reorder_level, active, category, unit, expiry) VALUES (?,?,?,?,?,?,?,1,?,?,?)", [id, d.name, d.strength || "", d.form || "", d.unitPrice, d.stockQty, d.reorderLevel, d.category || "", d.unit || "", d.expiry || null]);
       if (d.stockQty > 0) await movement(conn, { drugId: id, delta: d.stockQty, balance: d.stockQty, reason: "Opening stock", by });
     });
   } catch (e) {
@@ -85,7 +86,8 @@ export async function updateDrug(row, d) {
   const sets = [];
   const vals = [];
   const changed = [];
-  const text = { name: "name", strength: "strength", form: "form" };
+  const text = { name: "name", strength: "strength", form: "form", category: "category", unit: "unit" };
+  if (d.expiry !== undefined && d.expiry !== row.expiry) (sets.push("expiry = ?"), vals.push(d.expiry), changed.push(`expiry date to ${d.expiry}`));
   for (const [key, col] of Object.entries(text)) {
     if (d[key] === undefined) continue;
     const v = d[key] ?? "";
@@ -124,6 +126,12 @@ export async function listMovements(drugId, limit = 100) {
   const rows = await query(`SELECT m.*, u.name AS by_name FROM stock_movements m LEFT JOIN users u ON u.id = m.by_id WHERE m.drug_id = ? ORDER BY m.at DESC, m.id DESC LIMIT ${n}`, [drugId]);
   return rows.map((r) => ({ id: r.id, delta: Number(r.delta), balance: Number(r.balance), reason: r.reason, ref: r.ref ?? null, by: r.by_name ?? null, at: r.at }));
 }
+
+/** Expired stock is never handed out, whatever the screen sends. */
+const refuseExpired = (drug) => {
+  if (drug.expiry && drug.expiry < todayISO())
+    throw conflict(`${drugLabel(drug)} has stock that expired on ${drug.expiry}. Remove it, then update the expiry date with a stock count before dispensing.`, { code: "expired" });
+};
 
 // ---------- prescriptions ----------
 
@@ -193,6 +201,7 @@ export const dispense = (id, by) =>
     const [drug] = await q(conn, "SELECT * FROM drugs WHERE id = ? FOR UPDATE", [rx.drug_id]);
     if (!drug.active) throw conflict("This drug has been switched off. Ask the prescriber to change the prescription.");
     const qty = Number(rx.quantity);
+    refuseExpired(drug);
     if (Number(drug.stock_qty) < qty) throw conflict(`Only ${drug.stock_qty} of ${drugLabel(drug)} in stock; ${qty} needed.`, { code: "out_of_stock", inStock: Number(drug.stock_qty), needed: qty });
 
     const balance = Number(drug.stock_qty) - qty;
@@ -240,6 +249,7 @@ export const dispenseNow = ({ patientId, items, prescriberName }, by) =>
     }
     for (const [id, qty] of wanted) {
       const d = drugById.get(id);
+      refuseExpired(d);
       if (Number(d.stock_qty) < qty) throw conflict(`Only ${d.stock_qty} of ${drugLabel(d)} in stock; ${qty} needed.`, { code: "out_of_stock", inStock: Number(d.stock_qty), needed: qty });
     }
 

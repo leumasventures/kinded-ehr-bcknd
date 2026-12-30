@@ -7,7 +7,12 @@ const opt = (max) => z.preprocess(blank, z.string().trim().max(max).optional());
 const price = z.coerce.number({ message: "Enter a price." }).min(0, "The price can't be negative.").max(10_000_000).transform((v) => Math.round(v * 100) / 100);
 const whole = (min, max, msg) => z.coerce.number({ message: msg }).int("Use a whole number.").min(min).max(max);
 
+const day = z.preprocess(blank, z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the expiry date.").optional());
+
 export const drugSchema = z.object({
+  category: opt(40),
+  unit: opt(30),
+  expiry: day,
   name: z.string().trim().min(1, "Enter the drug name.").max(120),
   strength: opt(40),
   form: opt(40),
@@ -18,7 +23,7 @@ export const drugSchema = z.object({
 
 // Stock quantity itself is never edited here: it only moves through the stock endpoint, so every change has a reason.
 export const drugUpdateSchema = z
-  .object({ name: z.string().trim().min(1).max(120).optional(), strength: opt(40), form: opt(40), unitPrice: price.optional(), reorderLevel: whole(0, 1_000_000, "Enter the reorder level.").optional(), active: z.boolean().optional() })
+  .object({ category: opt(40), unit: opt(30), expiry: day, name: z.string().trim().min(1).max(120).optional(), strength: opt(40), form: opt(40), unitPrice: price.optional(), reorderLevel: whole(0, 1_000_000, "Enter the reorder level.").optional(), active: z.boolean().optional() })
   .refine((d) => Object.keys(d).length > 0, { message: "Nothing to update." });
 
 export const stockSchema = z.object({

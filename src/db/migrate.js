@@ -52,6 +52,12 @@ export async function applySchema(conn) {
       throw e;
     }
   }
+  // Columns added after the drugs table first shipped. CREATE TABLE IF NOT EXISTS doesn't add them.
+  for (const [column, definition] of [["category", "VARCHAR(40) NOT NULL DEFAULT ''"], ["unit", "VARCHAR(30) NOT NULL DEFAULT ''"], ["expiry", "DATE NULL"]]) {
+    const [found] = await conn.query("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'drugs' AND column_name = ?", [column]);
+    if (!found.length) await conn.query(`ALTER TABLE drugs ADD COLUMN ${column} ${definition}`);
+  }
+
   // Safe to repeat: notes already copied are skipped.
   const [kept] = await conn.query("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'clinical_notes_old'");
   if (kept.length) {

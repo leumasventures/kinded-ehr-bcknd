@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS drugs (
   stock_qty INT NOT NULL DEFAULT 0,
   reorder_level INT NOT NULL DEFAULT 10,
   active TINYINT(1) NOT NULL DEFAULT 1,
+  category VARCHAR(40) NOT NULL DEFAULT '',
+  unit VARCHAR(30) NOT NULL DEFAULT '',
+  expiry DATE NULL, -- earliest expiry date among the stock on the shelf
   UNIQUE KEY uq_drug (name, strength, form),
   INDEX idx_drug_stock (active, stock_qty)
 );
@@ -47,3 +50,32 @@ CREATE TABLE IF NOT EXISTS prescriptions (
 );
 
 INSERT IGNORE INTO counters (name, value) VALUES ('rx', 1000);
+CREATE TABLE IF NOT EXISTS suppliers (
+  id CHAR(36) PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  contact VARCHAR(120) NOT NULL DEFAULT '',
+  phone VARCHAR(40) NOT NULL DEFAULT '',
+  email VARCHAR(160) NOT NULL DEFAULT '',
+  address VARCHAR(255) NOT NULL DEFAULT '',
+  UNIQUE KEY uq_supplier (name)
+);
+
+-- One delivery of one drug. A record: never edited or deleted.
+CREATE TABLE IF NOT EXISTS stock_receipts (
+  id CHAR(36) PRIMARY KEY,
+  drug_id CHAR(36) NOT NULL,
+  drug_name VARCHAR(220) NOT NULL,
+  received_on DATE NOT NULL,
+  qty INT NOT NULL,
+  batch VARCHAR(60) NOT NULL DEFAULT '',
+  expiry DATE NOT NULL,
+  supplier_id CHAR(36) NULL,
+  supplier_name VARCHAR(120) NOT NULL DEFAULT '',
+  unit_cost DECIMAL(12,2) NULL,
+  reference VARCHAR(80) NOT NULL DEFAULT '',
+  received_by VARCHAR(40) NOT NULL,
+  received_by_name VARCHAR(120) NOT NULL,
+  created_at DATETIME(3) NOT NULL,
+  INDEX idx_receipt_time (created_at),
+  INDEX idx_receipt_supplier (supplier_id)
+);

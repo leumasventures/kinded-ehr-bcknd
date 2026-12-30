@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { authenticate, requirePerm, requireAny, validate } from "./guards.js";
 import * as c from "../controllers/pharmacy.controller.js";
+import * as s from "../controllers/supplier.controller.js";
+import { receiptSchema, supplierSchema } from "../validators/supplier.validator.js";
 import { cancelSchema, drugSchema, drugUpdateSchema, prescribeSchema, stockSchema } from "../validators/pharmacy.validator.js";
 
 const r = Router();
@@ -23,5 +25,14 @@ r.post("/prescriptions/:id/dispense", requirePerm("Pharmacy", "edit"), c.dispens
 r.post("/dispense", requirePerm("Pharmacy", "edit"), c.counterDispense);
 r.get("/dispensed", requirePerm("Pharmacy", "view"), c.dispensed);
 r.post("/prescriptions/:id/cancel", requireAny(["Pharmacy", "edit"], ["Doctors", "edit"]), validate(cancelSchema), c.cancel);
+
+
+// Suppliers and deliveries. Delivery records have no edit or delete.
+r.get("/suppliers", requirePerm("Pharmacy", "view"), s.suppliers);
+r.post("/suppliers", requirePerm("Pharmacy", "create"), validate(supplierSchema), s.addSupplier);
+r.put("/suppliers/:id", requirePerm("Pharmacy", "edit"), validate(supplierSchema), s.editSupplier);
+r.delete("/suppliers/:id", requirePerm("Pharmacy", "delete"), s.removeSupplier);
+r.get("/receipts", requirePerm("Pharmacy", "view"), s.receipts);
+r.post("/receipts", requirePerm("Pharmacy", "edit"), validate(receiptSchema), s.receive);
 
 export default r;
