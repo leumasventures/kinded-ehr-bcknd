@@ -15,6 +15,8 @@ export const createInvoiceBody = z.object({
   discount: z.number().finite().min(0).max(1_000_000_000_000).default(0),
   vatRate: z.number().finite().min(0).max(100).default(0),
   notes: z.string().trim().max(500).optional().or(z.literal("")),
+  // Money handed over while the invoice is being made. Saved with it, or not at all.
+  payment: z.lazy(() => paymentBody).optional(),
 });
 export const paymentBody = z.object({ amount, method: z.enum(PAYMENT_METHODS, { errorMap: () => ({ message: "Choose how the money was received" }) }), date: isoDate.optional(), reference: z.string().trim().max(80).optional().or(z.literal("")) });
 

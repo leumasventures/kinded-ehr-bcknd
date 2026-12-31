@@ -6,6 +6,10 @@ export const get = wrap(async (_req, res) => {
   res.json({ settings: await getSettings() });
 });
 
+export const publicProfile = wrap(async (_req, res) => {
+  res.json({ hospital: (await getSettings()).hospital });
+});
+
 export const update = wrap(async (req, res) => {
   const settings = await putSettings(req.body, req.user.id);
   await audit(req, {

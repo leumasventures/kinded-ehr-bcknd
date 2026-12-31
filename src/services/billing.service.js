@@ -11,6 +11,7 @@
 // These functions do not write the audit log; the controller (or the module that calls them) does, once the work has succeeded.
 import { query, tx } from "../config/database.js";
 import { bad, conflict, notFound } from "../utils/errors.js";
+import { getSettings } from "./settings.service.js";
 
 /** mysql2 needs one placeholder per value for IN lists. */
 const expandIn = (ids) => {
@@ -127,14 +128,16 @@ async function insertInvoice(conn, { patientId, date, dueDate, items, discount =
 }
 
 /** A manual invoice entered by the cashier. Lines added by the system go through addCharges instead. */
-export async function createInvoice({ patientId, date = todayISO(), dueDate, items, discount = 0, vatRate = 0, notes }, createdBy) {
+export async function createInvoice({ patientId, date = todayISO(), dueDate, items, discount = 0, vatRate = 0, notes, payment }, createdBy) {
   assertLines(items);
   if (!(discount >= 0) || !(vatRate >= 0 && vatRate <= 100)) throw bad("Check the discount and VAT rate.");
   const due = dueDate ?? addDaysISO(date, 14);
   if (due < date) throw bad("The due date can't be before the invoice date.");
   const id = await tx(async (conn) => {
     if (!(await q(conn, "SELECT id FROM patients WHERE id = ?", [patientId])).length) throw bad("That patient isn't registered. Register the patient first.");
-    return insertInvoice(conn, { patientId, date, dueDate: due, items: items.map((l) => ({ ...l, source: null })), discount, vatRate, notes: notes || null }, createdBy);
+    const invoiceId = await insertInvoice(conn, { patientId, date, dueDate: due, items: items.map((l) => ({ ...l, source: null })), discount, vatRate, notes: notes || null }, createdBy);
+    if (payment) await recordPayment(invoiceId, { ...payment, date: payment.date ?? date, reference: payment.reference || undefined }, { createdBy, conn });
+    return invoiceId;
   });
   return getInvoice(id);
 }
@@ -167,7 +170,8 @@ export async function addCharges(patient, source, lines, { createdBy = null, con
       invoiceId = open.id;
       for (const l of items) await c.query("INSERT INTO invoice_items (invoice_id, patient_id, description, qty, unit_price, source) VALUES (?,?,?,?,?,?)", [invoiceId, patient.id, String(l.description).trim().slice(0, 255), l.qty, l.unitPrice, source]);
     } else {
-      invoiceId = await insertInvoice(c, { patientId: patient.id, date: todayISO(), dueDate: addDaysISO(todayISO(), 14), items, notes: "Charges added automatically from hospital activity." }, createdBy);
+      const { invoiceDueDays } = await getSettings();
+      invoiceId = await insertInvoice(c, { patientId: patient.id, date: todayISO(), dueDate: addDaysISO(todayISO(), invoiceDueDays), items, notes: "Charges added automatically from hospital activity." }, createdBy);
     }
     return { invoiceId, added: items.length, amount: calcTotals({ items, discount: 0, vatRate: 0 }).total, skipped, lines: items };
   });

@@ -1,4 +1,4 @@
-import { bad, notFound, wrap } from "../utils/errors.js";
+import { bad, notFound, wrap, forbidden } from "../utils/errors.js";
 import { audit } from "../services/audit.service.js";
 import { createInvoice, getInvoice, listInvoices, recordPayment } from "../services/billing.service.js";
 
@@ -18,8 +18,10 @@ export const get = wrap(async (req, res) => {
 });
 
 export const create = wrap(async (req, res) => {
+  // Taking money needs the same permission as recording it on an existing invoice.
+  if (req.body.payment && !req.user.permissions.Billing?.edit) throw forbidden("You can create invoices but not receive payments. Remove the payment and try again.");
   const invoice = await createInvoice(req.body, req.user.id);
-  await audit(req, { action: "Create", module: "Billing", summary: `Created invoice ${invoice.id} for ${invoice.patient} (${invoice.patientId}), total ${money(invoice.totals.total)}` });
+  await audit(req, { action: "Create", module: "Billing", summary: `Created invoice ${invoice.id} for ${invoice.patient} (${invoice.patientId}), total ${money(invoice.totals.total)}${req.body.payment ? `; ${money(invoice.paid)} received by ${req.body.payment.method}` : ""}` });
   res.status(201).json({ invoice });
 });
 
