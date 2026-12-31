@@ -12,6 +12,8 @@ export const orderSchema = z.object({
   patientId: z.string().trim().min(1, "Choose a patient.").max(20),
   priority: z.enum(PRIORITIES, { message: "Choose the priority." }).default("Routine"),
   clinicalNotes: opt(1000),
+  appointmentId: opt(20), // the visit the order was raised from
+  requestedBy: opt(120),
   testIds: z.array(z.string().trim().min(1)).min(1, "Choose at least one test.").max(30, "An order can have at most 30 tests."),
 });
 

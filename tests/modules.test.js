@@ -92,29 +92,30 @@ test("doctors: directory, unique names, status, permissions, delete only without
   assert.equal((await api("DELETE", "/doctors/DR-02", { token: admin })).status, 200);
 });
 
-test("duty roster: one shift per person per day, nine-week limit, own shifts for everyone", async () => {
+test("duty roster: batch saves all or nothing, date filters, own shifts for everyone", async () => {
   const nurse = await newStaff("Nurse Roster", "nurse.roster@test.local", "r-nurse");
-  const entry = (staffId, date, shift = "Morning") => ({ staffId, date, shift, unit: "General Ward", note: "" });
-  const r1 = await api("POST", "/roster", { token: admin, body: { entries: [entry(nurse.id, day(1)), entry(nurse.id, day(2), "Night")] } });
+  const entry = (date, shift = "Morning", staffId = nurse.id) => ({ staffId, date, shift, department: "General Ward", notes: "" });
+  const assign = (entries, token = admin) => api("POST", "/duty-roster/assign", { token, body: { entries } });
+  const r1 = await assign([entry(day(1)), entry(day(2), "Night")]);
   assert.equal(r1.status, 201, JSON.stringify(r1.body));
-  assert.equal(r1.body.created.length, 2);
-  assert.equal(r1.body.created[0].staffName, "Nurse Roster");
-  assert.equal(r1.body.created[0].staffRole, "Nurse");
-  assert.equal((await api("POST", "/roster", { token: admin, body: { entries: [entry(nurse.id, day(3)), entry(nurse.id, day(1), "Night")] } })).status, 409, "one clash rejects the lot");
-  assert.equal((await api("GET", `/roster?from=${day(3)}&to=${day(3)}`, { token: admin })).body.shifts.length, 0, "and nothing was saved");
-  const skip = await api("POST", "/roster", { token: admin, body: { onConflict: "skip", entries: [entry(nurse.id, day(3)), entry(nurse.id, day(1), "Night")] } });
-  assert.equal(skip.body.created.length, 1);
-  assert.equal(skip.body.skipped.length, 1);
-  assert.equal((await api("POST", "/roster", { token: admin, body: { entries: [entry(nurse.id, day(10)), entry(nurse.id, day(80))] } })).status, 400, "more than nine weeks");
-  assert.equal((await api("POST", "/roster", { token: admin, body: { entries: [entry(nurse.id, day(5), "Lunch")] } })).status, 400);
-  assert.equal((await api("POST", "/roster", { token: admin, body: { entries: [entry("u-nobody", day(5))] } })).status, 404);
-  assert.equal((await api("POST", "/roster", { token: nurse.token, body: { entries: [entry(nurse.id, day(6))] } })).status, 403);
-  assert.equal((await api("GET", "/roster", { token: nurse.token })).status, 403, "the whole roster needs Roster view");
-  assert.equal((await api("GET", "/roster?mine=1", { token: nurse.token })).body.shifts.length, 3, "but your own shifts are always yours");
-  const id = r1.body.created[0].id;
-  assert.equal((await api("PUT", `/roster/${id}`, { token: admin, body: { shift: "On call" } })).body.shift.shift, "On call");
-  assert.equal((await api("DELETE", `/roster/${id}`, { token: admin })).status, 200);
-  assert.equal((await api("DELETE", `/roster/${id}`, { token: admin })).status, 404);
+  assert.deepEqual(r1.body, { created: 2, skipped: 0 });
+  assert.deepEqual((await assign([entry(day(1)), entry(day(3))])).body, { created: 1, skipped: 1 }, "an existing shift isn't duplicated");
+  assert.equal((await assign([entry(day(4)), entry(day(-2))])).status, 400, "one past date saves nothing");
+  assert.equal((await assign([entry(day(4)), entry(day(4), "Morning", "u-nobody")])).status, 400, "unknown person saves nothing");
+  assert.equal((await assign([entry(day(4), "Lunch")])).status, 400);
+  assert.equal((await assign([entry(day(6))], nurse.token)).status, 403);
+  const one = (await api("GET", `/duty-roster?from=${day(2)}&to=${day(2)}`, { token: admin })).body.entries;
+  assert.equal(one.length, 1, "from and to are applied");
+  assert.equal(one[0].role, "Nurse");
+  assert.equal((await api("GET", "/duty-roster", { token: nurse.token })).status, 403, "the whole roster needs Roster view");
+  assert.equal((await api("GET", "/duty-roster/mine", { token: nurse.token })).body.entries.length, 3, "but your own shifts are always yours");
+  const duty = (await api("GET", `/duty-roster/on-duty?date=${day(2)}`, { token: nurse.token })).body.shifts;
+  assert.equal(duty.find((s) => s.shift === "Night").staff.length, 1, "on-duty uses the date asked for");
+  const id = one[0].id;
+  assert.equal((await api("PUT", `/duty-roster/${id}`, { token: admin, body: { shift: "On call" } })).body.entry.shift, "On call");
+  assert.equal((await api("PUT", `/duty-roster/${id}`, { token: admin, body: { date: day(1), shift: "Morning" } })).status, 409, "already rostered");
+  assert.equal((await api("DELETE", `/duty-roster/${id}`, { token: admin })).status, 200);
+  assert.equal((await api("DELETE", `/duty-roster/${id}`, { token: admin })).status, 404);
 });
 
 test("admissions: bed rules, one admission per patient, transfer, discharge, occupancy", async () => {

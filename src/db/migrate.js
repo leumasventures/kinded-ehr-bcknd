@@ -58,6 +58,12 @@ export async function applySchema(conn) {
     if (!found.length) await conn.query(`ALTER TABLE drugs ADD COLUMN ${column} ${definition}`);
   }
 
+  // Which visit an order came from, and the doctor who asked for it.
+  for (const [column, definition] of [["appointment_id", "VARCHAR(20) NULL"], ["requested_by", "VARCHAR(120) NULL"]]) {
+    const [found] = await conn.query("SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'lab_orders' AND column_name = ?", [column]);
+    if (!found.length) await conn.query(`ALTER TABLE lab_orders ADD COLUMN ${column} ${definition}`);
+  }
+
   // Safe to repeat: notes already copied are skipped.
   const [kept] = await conn.query("SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'clinical_notes_old'");
   if (kept.length) {

@@ -135,7 +135,7 @@ export async function postLabResultNote(conn, order, by) {
   const lines = order.tests.map((t) => `${t.name}: ${String(t.result ?? "").trim() || "no result entered"}${t.unit ? ` ${t.unit}` : ""}${t.flag && t.flag !== "Normal" ? ` [${t.flag}]` : ""}`);
   const when = new Date(order.orderedAt);
   const date = Number.isNaN(when.getTime()) ? new Date().toISOString().slice(0, 10) : when.toISOString().slice(0, 10);
-  const text = `Lab order ${order.id} (requested by ${order.orderedBy ?? "unknown"}, ${date}):\n${lines.join("\n")}`;
+  const text = `Lab order ${order.id} (requested by ${order.requestedBy ?? order.orderedBy ?? "unknown"}, ${date}):\n${lines.join("\n")}`;
   await conn.query(
     "INSERT INTO clinical_notes (id, patient_id, category, text, event_at, recorded_at, author_id, author_name, author_role, lab_order_id) VALUES (?,?,?,?, NOW(), NOW(), ?,?,?,?)",
     [randomUUID(), order.patientId, "Lab result", text, by.id, by.name, String(by.roleName ?? "").slice(0, 80), order.id]

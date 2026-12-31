@@ -12,7 +12,7 @@ import {
   updateEntry,
 } from "../services/dutyroster.service.js";
 
-const isDay = (s) => /^\\d{4}-\\d{2}-\\d{2}$/.test(String(s ?? ""));
+const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s ?? ""));
 
 export const list = wrap(async (req, res) => {
   const mine = req.query.mine === "1" || req.query.mine === "true";
@@ -45,7 +45,7 @@ export const create = wrap(async (req, res) => {
 
 export const assign = wrap(async (req, res) => {
   const result = await assignShifts(req.body, req.user);
-  if (result.created) await audit(req, { action: "Create", module: "Duty roster", summary: `Assigned ${result.created} duty roster shifts` });
+  if (result.created) await audit(req, { action: "Create", module: "Duty roster", summary: `Assigned ${result.created} duty roster shift${result.created === 1 ? "" : "s"}` });
   res.status(201).json(result);
 });
 

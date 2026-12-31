@@ -15,12 +15,7 @@ export const updateSchema = z
   .object({ date: day.optional(), shift: shift.optional(), department: optNull(60), notes: optNull(255) })
   .refine((d) => Object.keys(d).length > 0, { message: "Nothing to update." });
 
-// One call for the usual weekly job: these people, on these dates, for this shift.
-export const assignSchema = z
-  .object({
-    staffIds: z.array(staffId).min(1, "Choose at least one person.").max(50),
-    dates: z.array(day).min(1, "Choose at least one date.").max(31),
-    shift,
-    department: optNull(60),
-  })
-  .refine((d) => d.staffIds.length * d.dates.length <= 500, { message: "That is too many shifts at once. Split it up." });
+// One call for the usual weekly job: a list of shifts for one or more people.
+export const assignSchema = z.object({
+  entries: z.array(createSchema).min(1, "Add at least one shift.").max(500, "That is too many shifts at once. Split it up."),
+});

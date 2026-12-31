@@ -54,6 +54,8 @@ export const orderOut = (r, tests, withResults = true) => ({
   status: r.status,
   orderedById: r.ordered_by,
   orderedBy: r.ordered_by_name ?? null,
+  requestedBy: r.requested_by ?? r.ordered_by_name ?? null,
+  appointmentId: r.appointment_id ?? null,
   orderedAt: r.ordered_at,
   collectedAt: r.collected_at ?? null,
   resultedAt: r.resulted_at ?? null,
@@ -72,7 +74,12 @@ async function loadOrders(conn, where = "", params = [], suffix = WORKLIST, with
   const tests = orderIds.length
     ? await q(conn, `SELECT id, order_id, code, name, result_value, unit, reference_range, flag FROM lab_order_tests WHERE order_id IN ${_oi.sql} ORDER BY id`, _oi.params)
     : [];
-  return rows.map((r) => orderOut(r, tests.filter((t) => t.order_id === r.id), withResults));
+  // What was put on the bill for each order. Matched on the value, not by joining the two tables' columns.
+  const sources = orderIds.map((id) => `lab:${id}`);
+  const _so = expandIn(sources);
+  const bills = await q(conn, `SELECT source, SUM(qty * unit_price) AS amount FROM invoice_items WHERE source IN ${_so.sql} GROUP BY source`, _so.params);
+  const charged = new Map(bills.map((b) => [b.source, Number(b.amount)]));
+  return rows.map((r) => ({ ...orderOut(r, tests.filter((t) => t.order_id === r.id), withResults), charged: charged.get(`lab:${r.id}`) ?? 0 }));
 }
 
 export const getOrder = async (id, conn = direct) => (await loadOrders(conn, "WHERE o.id = ?", [id]))[0];
@@ -87,6 +94,16 @@ export async function listOrders({ status, patientId, orderedBy, priority, unrev
   if (unreviewed) where.push("o.status = 'Resulted' AND o.reviewed_at IS NULL");
   const n = Math.min(Math.max(Number(limit) || 200, 1), 500);
   return loadOrders(direct, where.length ? `WHERE ${where.join(" AND ")}` : "", args, `${WORKLIST} LIMIT ${n}`, false);
+}
+
+/** For each visit with lab orders: how many are still being worked on and how many have results. Counts only. */
+export async function visitSummary() {
+  const rows = await query(`SELECT o.appointment_id AS id,
+      SUM(o.status IN ('Ordered', 'Collected')) AS open,
+      SUM(o.status = 'Resulted') AS ready,
+      SUM(o.status = 'Resulted' AND o.reviewed_at IS NULL AND EXISTS(SELECT 1 FROM lab_order_tests t WHERE t.order_id = o.id AND t.flag = 'Critical')) AS critical
+    FROM lab_orders o WHERE o.appointment_id IS NOT NULL AND o.status <> 'Cancelled' GROUP BY o.appointment_id`);
+  return rows.map((r) => ({ appointmentId: r.id, open: Number(r.open), ready: Number(r.ready), critical: Number(r.critical) }));
 }
 
 /** The tests that can be ordered. */
@@ -105,12 +122,13 @@ async function lock(conn, id) {
  * Places an order and puts its tests on the patient's bill (add-on to their open invoice, or a new one).
  * Returns { order, charged } where charged is null when every test was free.
  */
-export async function createOrder({ patientId, priority = "Routine", clinicalNotes, testIds }, by) {
+export async function createOrder({ patientId, priority = "Routine", clinicalNotes, testIds, appointmentId, requestedBy }, by) {
   const ids = [...new Set(testIds)];
   if (ids.length !== testIds.length) throw bad("The same test is listed twice.");
   return tx(async (conn) => {
     if (!(await q(conn, "SELECT id FROM patients WHERE id = ?", [patientId])).length) throw bad("That patient isn't registered. Register the patient first.");
     if (!ids.length) throw bad("Choose at least one test.");
+    if (appointmentId && !(await q(conn, "SELECT id FROM appointments WHERE id = ? AND patient_id = ?", [appointmentId, patientId])).length) throw bad("That appointment isn't for this patient.");
     const placeholders = ids.map(() => "?").join(",");
     const found = await q(
       conn,
@@ -123,7 +141,7 @@ export async function createOrder({ patientId, priority = "Routine", clinicalNot
     if (tests.length !== ids.length) throw bad("One of those tests isn't on the laboratory price list, or has been switched off.");
 
     const orderId = `L-${await nextCounter(conn, "lab")}`;
-    await conn.query("INSERT INTO lab_orders (id, patient_id, ordered_by, priority, status, clinical_notes, ordered_at) VALUES (?,?,?,?, 'Ordered', ?, NOW())", [orderId, patientId, by.id, priority, clinicalNotes || null]);
+    await conn.query("INSERT INTO lab_orders (id, patient_id, ordered_by, priority, status, clinical_notes, ordered_at, appointment_id, requested_by) VALUES (?,?,?,?, 'Ordered', ?, NOW(), ?, ?)", [orderId, patientId, by.id, priority, clinicalNotes || null, appointmentId || null, requestedBy || null]);
     for (const t of tests) await conn.query("INSERT INTO lab_order_tests (order_id, price_item_id, code, name) VALUES (?,?,?,?)", [orderId, t.id, t.code || "", t.name]);
 
     const charged = await addCharges({ id: patientId }, `lab:${orderId}`, tests.map((t) => ({ description: t.name, qty: 1, unitPrice: Number(t.price) })), { createdBy: by.id, conn });

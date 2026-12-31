@@ -7,7 +7,6 @@ import appointments from "./appointment.routes.js";
 import emergency from "./emergency.routes.js";
 import audit from "./audit.routes.js";
 import doctors from "./doctor.routes.js";
-import roster from "./roster.routes.js";
 import dutyRoster from "./dutyroster.routes.js";
 import admissions from "./admission.routes.js";
 import accounts from "./account.routes.js";
@@ -39,8 +38,7 @@ api.use("/emergency-access", emergency);
 api.use("/audit", audit);
 api.use("/doctors", doctors);
 api.use("/doctor", doctors); // the web app calls the singular form too
-api.use("/roster", roster); // legacy roster API
-api.use("/duty-roster", dutyRoster); // current database-backed duty roster API
+api.use("/duty-roster", dutyRoster);
 api.use("/admissions", admissions);
 api.use("/billing", billing);
 api.use("/claims", claims);

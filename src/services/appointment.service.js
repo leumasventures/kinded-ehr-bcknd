@@ -20,7 +20,7 @@ export const appointmentOut = (r) => ({
 // Who may move to which status. Finished appointments stay finished; a cancelled or missed one can be booked again.
 export const TRANSITIONS = {
   Scheduled: ["Checked in", "In Progress", "Cancelled", "No-show"],
-  "Checked in": ["In Progress", "Cancelled"],
+  "Checked in": ["In Progress", "Completed", "Cancelled"],
   "In Progress": ["Completed"],
   Completed: [],
   Cancelled: ["Scheduled"],

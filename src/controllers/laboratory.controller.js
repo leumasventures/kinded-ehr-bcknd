@@ -1,6 +1,6 @@
 import { notFound, wrap } from "../utils/errors.js";
 import { audit } from "../services/audit.service.js";
-import { cancelOrder, collectSpecimen, createOrder, enterResults, getOrder, listCatalog, listOrders, reviewOrder } from "../services/laboratory.service.js";
+import { cancelOrder, collectSpecimen, createOrder, enterResults, getOrder, listCatalog, listOrders, reviewOrder, visitSummary } from "../services/laboratory.service.js";
 import { PRIORITIES, STATUSES } from "../validators/laboratory.validator.js";
 
 const money = (n) => Number(n).toFixed(2);
@@ -21,6 +21,8 @@ export const list = wrap(async (req, res) => {
   });
   res.json({ orders });
 });
+
+export const visits = wrap(async (_req, res) => res.json({ visits: await visitSummary() }));
 
 // The tests that can be ordered, with prices, for the order form.
 export const tests = wrap(async (_req, res) => res.json({ tests: await listCatalog() }));
