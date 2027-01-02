@@ -1,6 +1,7 @@
 import { bad, notFound, wrap } from "../utils/errors.js";
 import { audit } from "../services/audit.service.js";
 import * as svc from "../services/account.service.js";
+import * as posting from "../services/posting.service.js";
 
 const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s ?? ""));
 const money = (n) => Number(n).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -39,6 +40,24 @@ export const summary = wrap(async (req, res) => {
   const { from, to } = req.query;
   if (!isDay(from) || !isDay(to)) throw bad("Give the period as ?from=YYYY-MM-DD&to=YYYY-MM-DD.");
   res.json(await svc.summary({ from, to }));
+});
+
+// ---- patient payments ----
+export const postingStatus = wrap(async (_req, res) => res.json(await posting.postingStatus()));
+export const chooseAccounts = wrap(async (req, res) => {
+  const status = await posting.chooseAccounts(req.body.map);
+  await audit(req, { action: "Update", module: "Accounts", summary: `Changed which accounts receive patient payments: ${Object.entries(req.body.map).map(([m, a]) => `${m} to ${a || "none"}`).join(", ")}` });
+  res.json(status);
+});
+export const postWaiting = wrap(async (req, res) => {
+  const done = await posting.postWaiting(req.body.paymentIds, req.user);
+  if (done.posted) await audit(req, { action: "Create", module: "Accounts", summary: `Added ${done.posted} patient payment(s) to Accounts, total ${money(done.total)}` });
+  res.json(done);
+});
+export const markRecorded = wrap(async (req, res) => {
+  const done = await posting.markRecorded(req.body.paymentIds, req.user);
+  if (done.marked) await audit(req, { action: "Update", module: "Accounts", summary: `Marked ${done.marked} patient payment(s) as already in Accounts, total ${money(done.total)}` });
+  res.json(done);
 });
 
 // ---- employees ----

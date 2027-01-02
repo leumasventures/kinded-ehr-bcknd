@@ -12,6 +12,7 @@
 import { query, tx } from "../config/database.js";
 import { bad, conflict, notFound } from "../utils/errors.js";
 import { getSettings } from "./settings.service.js";
+import { postPayment } from "./posting.service.js";
 
 /** mysql2 needs one placeholder per value for IN lists. */
 const expandIn = (ids) => {
@@ -217,7 +218,8 @@ export async function recordPayment(invoiceId, { amount, method, date = todayISO
     const [inv] = await loadInvoices(c, "WHERE i.id = ?", [invoiceId], "FOR UPDATE");
     if (!inv) throw notFound("Invoice not found.");
     if (amount > inv.balance + 0.001) throw conflict(`The balance on ${inv.number} is ${inv.balance.toFixed(2)}. A payment can't be more than that.`, { code: "overpayment", balance: inv.balance });
-    await c.query("INSERT INTO payments (invoice_id, pay_date, amount, method, reference, claim_id, created_by) VALUES (?,?,?,?,?,?,?)", [inv.id, date, amount, method, reference?.toString().trim().slice(0, 80) || null, claimId, createdBy]);
+    const [inserted] = await c.query("INSERT INTO payments (invoice_id, pay_date, amount, method, reference, claim_id, created_by) VALUES (?,?,?,?,?,?,?)", [inv.id, date, amount, method, reference?.toString().trim().slice(0, 80) || null, claimId, createdBy]);
+    await postPayment(c, inserted.insertId);
     return { invoiceId: inv.id, patientId: inv.patientId, patient: inv.patient, amount, balance: round2(inv.balance - amount) };
   });
 }

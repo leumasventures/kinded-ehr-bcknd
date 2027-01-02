@@ -10,6 +10,7 @@ const TRIGGER_DENIED = new Set([1419, 1227, 1142, 1044]);
 // Every file is "CREATE TABLE IF NOT EXISTS", so running them again is harmless.
 const SCHEMA_FILES = [
   "schema.sql",
+  "billing_posting.sql",
   "pricelist.sql",
   "dutyroster.sql",
   "laboratory.sql",
@@ -72,6 +73,10 @@ export async function applySchema(conn) {
   }
 
   await conn.query("INSERT IGNORE INTO counters (name, value) VALUES ('patient', 1000), ('appointment', 200), ('invoice', 1000), ('claim', 1000), ('lab', 500), ('rx', 1000)");
+
+  // Patient payments are carried into Accounts from this point on. Earlier ones may already have been typed in by
+  // hand, so they are left alone. INSERT IGNORE keeps the first starting point on every later run.
+  await conn.query("INSERT IGNORE INTO counters (name, value) SELECT 'billing_posting_from', COALESCE(MAX(id), 0) FROM payments");
 
   const statements = read("triggers.sql")
     .split("\n")

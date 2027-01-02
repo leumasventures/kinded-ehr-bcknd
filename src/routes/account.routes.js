@@ -13,6 +13,11 @@ router.get("/money-accounts", A("view"), c.listAccounts);
 router.post("/money-accounts", A("create"), validate(v.createMoneyAccountBody, "Check the account details."), c.createAccount);
 router.put("/money-accounts/:id", A("edit"), validate(v.updateMoneyAccountBody, "Check the account details."), c.updateAccount);
 
+router.get("/billing-posting", A("view"), c.postingStatus);
+router.put("/billing-posting", A("edit"), validate(v.billingAccountsBody, "Check the accounts chosen."), c.chooseAccounts);
+router.post("/billing-posting/post", A("create"), validate(v.paymentIdsBody, "Choose the payments."), c.postWaiting);
+router.post("/billing-posting/mark", A("edit"), validate(v.paymentIdsBody, "Choose the payments."), c.markRecorded);
+
 router.get("/summary", A("view"), c.summary);
 router.get("/transactions", A("view"), c.listTxns);
 router.post("/transactions", A("create"), validate(v.createTxnBody, "Check the transaction."), c.createTxn);
