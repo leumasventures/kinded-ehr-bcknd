@@ -22,7 +22,7 @@ const q = async (conn, sql, params = []) => (await conn.query(sql, params))[0];
 const direct = { query: (s, p) => query(s, p).then((r) => [r]) };
 const nextCounter = async (conn, name) => {
   // Ensure the named counter exists (first deploy often only seeded some names).
-  await conn.query("INSERT IGNORE INTO counters (name, value) VALUES (?, 500)", [name]);
+  await conn.query("INSERT INTO counters (name, value) VALUES (?, 500) ON DUPLICATE KEY UPDATE value = value", [name]);
   await conn.query("UPDATE counters SET value = LAST_INSERT_ID(value + 1) WHERE name = ?", [name]);
   const rows = await q(conn, "SELECT LAST_INSERT_ID() AS n");
   const n = Number(rows[0]?.n);

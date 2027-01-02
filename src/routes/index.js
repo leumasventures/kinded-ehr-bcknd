@@ -55,6 +55,7 @@ await mountOptional("/documents", "./document.routes.js");
 await mountOptional("/dashboard", "./dashboard.routes.js");
 await mountOptional("/reports", "./report.routes.js");
 await mountOptional("/settings", "./settings.routes.js");
+await mountOptional("/notifications", "./notification.routes.js");
 // Money accounts, the ledger and payroll (also reachable at /account).
 api.use("/accounts", accounts);
 api.use("/account", accounts);

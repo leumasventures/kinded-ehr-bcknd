@@ -26,8 +26,8 @@ export function temporaryPassword() {
 const COMMON = new Set(["password", "password1", "password123", "123456789", "1234567890", "qwerty123", "welcome123", "hospital123", "admin12345", "letmein123"]);
 
 /** Returns a message when the password is not acceptable, otherwise null. */
-export function passwordProblem(pw, { email = "", name = "" } = {}) {
-  if (typeof pw !== "string" || pw.length < config.minPasswordLength) return `Use at least ${config.minPasswordLength} characters.`;
+export function passwordProblem(pw, { email = "", name = "" } = {}, minLength = config.minPasswordLength) {
+  if (typeof pw !== "string" || pw.length < minLength) return `Use at least ${minLength} characters.`;
   if (pw.length > 128) return "Use at most 128 characters.";
   if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return "Use both letters and numbers.";
   const low = pw.toLowerCase();

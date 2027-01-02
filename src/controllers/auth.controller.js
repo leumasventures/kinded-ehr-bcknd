@@ -5,6 +5,7 @@ import { audit, writeAudit } from "../services/audit.service.js";
 import { DUMMY_HASH, checkPassword, hashPassword, passwordProblem } from "../services/password.service.js";
 import { findRefreshToken, issueTokens, revokeFamily, revokeOwnToken, revokeToken, revokeUserTokens } from "../services/token.service.js";
 import { findUserByEmail, findUserById } from "../services/user.service.js";
+import { securityPolicy } from "../services/policy.service.js";
 import { endGrants } from "../services/emergency.service.js";
 import { refreshBody } from "../validators/auth.validator.js";
 
@@ -61,7 +62,12 @@ export const refresh = wrap(async (req, res) => {
     throw new ApiError(401, "Sign in again.");
   }
   if (tok.expires_at <= sqlNow() || !user || !user.active) throw new ApiError(401, "Sign in again.");
+  // A renewal token is replaced every time it is used, so its age is the time since this session last did anything.
+  // The app signs an idle person out itself; this refuses the session if it is picked up again later.
+  const issuedAt = Date.parse(`${String(tok.expires_at).replace(" ", "T")}Z`) - config.refreshDays * 86_400_000;
+  const idleLimit = ((await securityPolicy()).sessionTimeoutMins + config.accessMinutes) * 60_000;
   await revokeToken(tok.id);
+  if (Date.now() - issuedAt > idleLimit) throw new ApiError(401, "You were signed out after a period without activity. Sign in again.");
   res.json(await issueTokens(user, req, tok.family));
 });
 
@@ -75,6 +81,8 @@ export const logout = wrap(async (req, res) => {
 
 export const me = (req, res) => res.json({ user: req.user });
 
+export const policy = wrap(async (_req, res) => res.json(await securityPolicy()));
+
 export const changePassword = wrap(async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   const row = await findUserById(req.user.id);
@@ -83,7 +91,7 @@ export const changePassword = wrap(async (req, res) => {
     throw new ApiError(400, "Your current password is not right.");
   }
   if (currentPassword === newPassword) throw bad("Choose a password you haven't used here before.");
-  const problem = passwordProblem(newPassword, { email: row.email, name: row.name });
+  const problem = passwordProblem(newPassword, { email: row.email, name: row.name }, (await securityPolicy()).minPasswordLength);
   if (problem) throw bad(problem);
   await query("UPDATE users SET password_hash = ?, must_change_password = 0, password_changed_at = ? WHERE id = ?", [await hashPassword(newPassword), sqlNow(), row.id]);
   await revokeUserTokens(row.id); // every other device has to sign in again with the new password

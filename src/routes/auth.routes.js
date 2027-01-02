@@ -12,6 +12,7 @@ router.post("/login", loginLimiter, validate(loginBody, "Enter your email and pa
 router.post("/refresh", refreshLimiter, validate(refreshBody, "Sign in again.", { status: 401, issues: false }), c.refresh);
 router.post("/logout", pending, c.logout);
 router.get("/me", pending, c.me);
+router.get("/policy", pending, c.policy);
 router.post("/change-password", loginLimiter, pending, validate(changePasswordBody, "Enter your current and new password.", { issues: false }), c.changePassword);
 
 export default router;

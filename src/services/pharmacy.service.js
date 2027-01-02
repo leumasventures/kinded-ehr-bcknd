@@ -20,7 +20,7 @@ const expandIn = (ids) => {
 const q = async (conn, sql, params = []) => (await conn.query(sql, params))[0];
 const direct = { query: (s, p) => query(s, p).then((r) => [r]) };
 const nextCounter = async (conn, name) => {
-  await conn.query("INSERT IGNORE INTO counters (name, value) VALUES (?, 1000)", [name]);
+  await conn.query("INSERT INTO counters (name, value) VALUES (?, 1000) ON DUPLICATE KEY UPDATE value = value", [name]);
   await conn.query("UPDATE counters SET value = LAST_INSERT_ID(value + 1) WHERE name = ?", [name]);
   const rows = await q(conn, "SELECT LAST_INSERT_ID() AS n");
   return Number(rows[0]?.n) || 1;
